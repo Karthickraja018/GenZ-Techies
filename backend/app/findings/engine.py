@@ -109,6 +109,15 @@ def _path(url):
     return path.lstrip("/") or "/"
 
 
+def _control(name: str | None) -> str:
+    """How a finding title names a control; icon-only buttons have no name."""
+    return f"'{name}'" if name else "an unnamed control"
+
+
+def _sentence(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
 def _shot(persona, name):
     return f"{persona}/{name}" if name else None
 
@@ -130,10 +139,10 @@ def detect(results: list[dict], journeys: dict) -> list[Cand]:
             after = _shot(p, ev.get("screenshot_after")) or shot  # the screen the action produced
 
             if str(ev.get("result", "")).startswith("failed"):
-                cands.append(Cand("dead_end", (tname, page), f"'{tname}' does not work on {page}", "friction", "high",
+                cands.append(Cand("dead_end", (tname, page), _sentence(f"{_control(tname)} does not work on {page}"), "friction", "high",
                                   "rule", ev["result"], p, j, page, after, step))
             if ev.get("no_visible_change") and ev["result"] == "ok":
-                cands.append(Cand("no_feedback", (tname, page), f"Clicking '{tname}' on {page} gives no visible feedback",
+                cands.append(Cand("no_feedback", (tname, page), f"Clicking {_control(tname)} on {page} gives no visible feedback",
                                   "friction", "medium", "rule", "URL and page text unchanged after click", p, j, page, shot, step))
             for msg in ev.get("new_errors", []):
                 if not FIELD_WORDS.search(msg):
@@ -143,15 +152,17 @@ def detect(results: list[dict], journeys: dict) -> list[Cand]:
                                       "rule", f"Error shown: \"{msg}\" (no field named){fields}", p, j, page, after, step))
             size = ev.get("target_size")
             if size and min(size) < MIN_TARGET_PX and ev["action"] in ("click", "type"):
-                cands.append(Cand("small_target", (tname, page), f"'{tname}' is a very small click target on {page}",
+                cands.append(Cand("small_target", (tname, page), _sentence(f"{_control(tname)} is a very small click target on {page}"),
                                   "accessibility", "medium", "rule", f"Rendered size {size[0]}x{size[1]}px (min {MIN_TARGET_PX})",
                                   p, j, page, shot, step))
             foc = ev.get("focus")
             if foc is not None and not foc["visible"]:
-                cands.append(Cand("focus_invisible", (tname, page), f"No visible keyboard focus on '{tname}' ({page})",
+                cands.append(Cand("focus_invisible", (tname, page), f"No visible keyboard focus on {_control(tname)} ({page})",
                                   "accessibility", "high", "rule", "Focused element has no outline or shadow", p, j, page, shot, step))
             if ev.get("friction_note") and (ev.get("clarity") or 5) <= 3:
-                cands.append(Cand("llm_friction", (tname, page), f"Confusing '{tname}' on {page}", "friction", "medium",
+                # no target (e.g. giving up): the remark is about the page, not a control
+                about = _control(tname) if ev.get("target") is not None or tname else "step"
+                cands.append(Cand("llm_friction", (tname, page), f"Confusing {about} on {page}", "friction", "medium",
                                   "llm", ev["friction_note"], p, j, page, shot, step))
 
         cands += _network(r, p, j)
@@ -211,7 +222,7 @@ def detect(results: list[dict], journeys: dict) -> list[Cand]:
             cands.append(Cand("repeated_info", (j,), f"Checkout asks again for: {', '.join(repeated)}", "friction", "high", "rule",
                               f"Fields requested on more than one page: {', '.join(repeated)}", p, j, "checkout", last_shot, last_step))
         if r["outcome"] in ("abandoned", "blocked"):
-            cands.append(Cand("abandonment", (j,), f"{p} did not finish '{journeys[j]['name']}'", "journey", "high", "rule",
+            cands.append(Cand("abandonment", (j,), f"{(r.get('name') or p).replace(chr(39), '')} did not finish '{journeys[j]['name']}'", "journey", "high", "rule",
                               f"Outcome: {r['outcome']} - {r['reason']}", p, j, _path(events[-1]["url"]) if events else "-", last_shot, last_step))
 
         # accessibility (axe)
@@ -268,8 +279,8 @@ def _network(r: dict, p: str, j: str) -> list[Cand]:
         stayed = bool(present) and all(not c["disabled"] and not c["busy"] for c in present)
         waited = first.get("feedback_ms")
         seen = f"none within {first.get('feedback_window_ms')} ms" if waited is None else f"after {waited} ms"
-        c = Cand("repeated_submit", (target, page), f"'{target}' was clicked {len(clicks)} times and sent {len(reqs)} "
-                 f"{method} {path} requests on {page}", "friction", "critical" if confirmed else "high", "rule",
+        c = Cand("repeated_submit", (target, page), _sentence(f"{_control(target)} was clicked {len(clicks)} times and sent {len(reqs)} "
+                 f"{method} {path} requests on {page}"), "friction", "critical" if confirmed else "high", "rule",
                  f"Duplicate side effect {verdict}. Control "
                  f"{'stayed enabled with no busy state' if stayed else 'changed state'}; first visible change {seen}.",
                  p, j, page, _shot(p, first.get("screenshot_after")), first["step"])
@@ -298,7 +309,7 @@ def _network(r: dict, p: str, j: str) -> list[Cand]:
             answer = "no reply recorded"
         page, name = _path(click["url"]), click.get("target_name")
         c = Cand("delayed_feedback", (name, page), f"No visible feedback within {click['feedback_window_ms']} ms "
-                 f"after '{name}' on {page}", "friction", "medium", "rule",
+                 f"after {_control(name)} on {page}", "friction", "medium", "rule",
                  f"{sent[0]['method']} {urlparse(sent[0]['url']).path} {answer}; the page did not change during the window",
                  p, j, page, _shot(p, click.get("screenshot_after")), step)
         c.extra = {"request_ids": [q["id"] for q in sent]}

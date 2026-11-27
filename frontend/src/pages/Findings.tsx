@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { asset, patch, post } from "../api";
-import { useAction, useApi } from "../hooks";
+import { useAction, useApi, useNames } from "../hooks";
 import { useSession } from "../session";
 import type { Finding, FindingsReport, KnowledgeEntry, Run, ReviewStatus } from "../types";
 import { Badge, Card, Empty, ErrorNote, Load, Page, Screenshot, Table, Tag, when } from "../ui";
@@ -27,6 +27,7 @@ export default function Findings() {
   const report = useApi<FindingsReport>(`/api/runs/${runId}/findings`);
   const run = useApi<Run>(`/api/runs/${runId}`);
   const target = params.get("finding");
+  const name = useNames();
 
   const set = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -61,7 +62,7 @@ export default function Findings() {
             <>
               <p role="status">
                 {r.findings.length} findings: {count("pending")} pending, {count("accepted")} accepted, {count("rejected")}{" "}
-                rejected. Priority = {Object.entries(r.weights).map(([k, w]) => `${w}×${k}`).join(" + ")} (S severity, I
+                rejected. Priority = {Object.entries(r.weights).sort((a, b) => b[1] - a[1]).map(([k, w]) => `${w}×${k}`).join(" + ")} (S severity, I
                 impact, F share of participants, C confidence).
               </p>
               {target ? (
@@ -79,7 +80,9 @@ export default function Findings() {
                       <select value={params.get(key) ?? ""} onChange={(e) => set(key, e.target.value)}>
                         <option value="">All</option>
                         {[...new Set(r.findings.flatMap((f) => values(f, key)))].sort().map((v) => (
-                          <option key={v}>{v}</option>
+                          <option key={v} value={v}>
+                            {key === "persona" ? name(v) : v}
+                          </option>
                         ))}
                       </select>
                     </label>
@@ -173,6 +176,11 @@ function FindingCard({ runId, projectId, finding: f, open, onChange }: {
   const { canWrite } = useSession();
   const [comment, setComment] = useState("");
   const { busy, error, run, setError } = useAction();
+  const [expanded, setExpanded] = useState(open);
+  const [saved, setSaved] = useState<ReviewStatus>(); // shown while the list reloads
+  const name = useNames();
+  useEffect(() => setSaved(undefined), [f]);
+  const status = saved ?? f.review_status;
 
   const decide = (status: ReviewStatus) => {
     if (status === "rejected" && !comment.trim()) {
@@ -182,6 +190,7 @@ function FindingCard({ runId, projectId, finding: f, open, onChange }: {
     run(async () => {
       await patch(`/api/runs/${runId}/findings/${f.id}/review`, { status, comment: comment.trim() });
       setComment("");
+      setSaved(status);
       onChange();
     });
   };
@@ -196,7 +205,7 @@ function FindingCard({ runId, projectId, finding: f, open, onChange }: {
       aside={
         <div className="row">
           <Badge value={f.priority_band} label={`${f.priority_band} ${f.priority}`} />
-          <Badge value={f.review_status} />
+          <Badge value={status} />
         </div>
       }
     >
@@ -221,11 +230,11 @@ function FindingCard({ runId, projectId, finding: f, open, onChange }: {
         <Tag>{f.category}</Tag>
         <Tag>{SOURCES[f.source]}</Tag>
         <span className="muted small">
-          Page {f.page}. Participants: {f.personas.join(", ")}.
+          Page {f.page}. Participants: {f.personas.map(name).join(", ")}.
         </span>
       </p>
-      <details open={open}>
-        <summary>Evidence, scoring and review history</summary>
+      <details open={open} onToggle={(e) => setExpanded(e.currentTarget.open)}>
+        <summary>Evidence, scoring, notes and review history</summary>
         <dl className="facts">
           <dt>Recorded detail</dt>
           <dd>{f.detail}</dd>
@@ -294,7 +303,7 @@ function FindingCard({ runId, projectId, finding: f, open, onChange }: {
               <Screenshot src={e.screenshot_url && asset(e.screenshot_url)} alt={`Evidence: ${e.persona}, step ${e.step}`} />
               <figcaption>
                 <Link to={`/runs/${runId}/replay?persona=${e.persona}&step=${e.step}`}>
-                  {e.persona}, step {e.step} in replay
+                  {name(e.persona)}, step {e.step} in replay
                 </Link>
               </figcaption>
             </figure>
@@ -313,8 +322,8 @@ function FindingCard({ runId, projectId, finding: f, open, onChange }: {
             ))}
           </ul>
         )}
+        {expanded && <Notes runId={runId} finding={f} projectId={projectId} />}
       </details>
-      <Notes runId={runId} finding={f} projectId={projectId} />
       {canWrite && <div className="review">
         <input
           aria-label={`Review comment for ${f.id}`}
@@ -329,7 +338,7 @@ function FindingCard({ runId, projectId, finding: f, open, onChange }: {
         <button className="button" disabled={busy} onClick={() => decide("rejected")}>
           Reject
         </button>
-        {f.review_status !== "pending" && (
+        {status !== "pending" && (
           <button className="button" disabled={busy} onClick={() => decide("pending")}>
             Reset to pending
           </button>

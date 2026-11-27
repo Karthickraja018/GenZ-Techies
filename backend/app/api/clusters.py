@@ -1,4 +1,5 @@
 """Cross-persona issue clusters (M15) and Jira export (REPORT-12, SET-09)."""
+import asyncio
 import re
 import time
 from typing import Literal
@@ -50,7 +51,8 @@ async def _aggregation(request: Request, run_id: str, who: Principal) -> dict:
 
 
 async def _reviewed(store, record: dict) -> list[dict]:
-    return [aggregate.with_reviews(c, await store.get_record("cluster_review", c["id"])) for c in record["clusters"]]
+    reviews = await asyncio.gather(*(store.get_record("cluster_review", c["id"]) for c in record["clusters"]))
+    return [aggregate.with_reviews(c, r) for c, r in zip(record["clusters"], reviews)]
 
 
 @router.post("/api/runs/{run_id}/aggregate")
@@ -131,8 +133,9 @@ async def recurring(project_id: str, request: Request, who: Principal = Depends(
             and r["request"].get("project_id") == project_id][:20]
     latest = {}
     seen: dict[tuple, dict] = {}
-    for run in sorted(runs, key=lambda r: r["created_at"]):
-        record = await store.get_record("aggregation", run["id"])
+    runs.sort(key=lambda r: r["created_at"])
+    records = await asyncio.gather(*(store.get_record("aggregation", r["id"]) for r in runs))
+    for run, record in zip(runs, records):
         if not record:
             continue
         journey = run["request"]["journey"]

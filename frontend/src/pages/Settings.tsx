@@ -85,7 +85,7 @@ function Profile() {
 
 function WorkspaceCard() {
   const { me, isOwner, refresh, switchTo } = useSession();
-  const ws = useApi<Workspace>("/api/workspaces/current");
+  const ws = useApi<Workspace>("/api/workspaces/current", undefined, true);
   const [name, setName] = useState("");
   const [role, setRole] = useState("member");
   const [code, setCode] = useState("");

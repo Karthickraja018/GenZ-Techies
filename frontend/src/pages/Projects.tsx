@@ -90,7 +90,7 @@ export function Projects() {
 
 export function ProjectDetail() {
   const { projectId } = useParams();
-  const project = useApi<Project>(`/api/projects/${projectId}`);
+  const project = useApi<Project>(`/api/projects/${projectId}`, undefined, true);
   const runs = useApi<RunListItem[]>(`/api/runs?project_id=${projectId}`, (r) => !!r?.some((x) => isActive(x.status)));
   const { busy, error, run } = useAction();
   const [saved, setSaved] = useState(false);

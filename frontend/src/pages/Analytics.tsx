@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { useApi } from "../hooks";
+import { useApi, useNames } from "../hooks";
 import type { Analytics as Data, Journey, Project } from "../types";
 import { Badge, Bars, Card, Empty, Load, Page, percent, Stat, Table } from "../ui";
 
@@ -19,6 +19,7 @@ export default function Analytics() {
   const stats = useApi<Data>(`/api/analytics?${query}`);
   const projects = useApi<Project[]>("/api/projects?include_archived=true");
   const journeys = useApi<Journey[]>("/api/journeys");
+  const name = useNames();
 
   const filter = (key: (typeof KEYS)[number], label: string, options: [string, string][]) => (
     <label>
@@ -49,7 +50,7 @@ export default function Analytics() {
         {filter("journey", "Journey", journeys.data?.map((j) => [j.id, j.name]) ?? [])}
         {filter("version", "Version", [["v1", "v1"], ["v2", "v2"]])}
         {filter("decider", "Mode", [["llm", "LLM"], ["mock", "Mock script"]])}
-        {filter("persona", "Participant", stats.data?.personas.map((p) => [p, p]) ?? [])}
+        {filter("persona", "Participant", stats.data?.personas.map((p) => [p, name(p)]) ?? [])}
       </div>
       <Load from={stats}>
         {(d) =>
@@ -77,7 +78,7 @@ export default function Analytics() {
                 >
                   {d.by_persona.map((p) => (
                     <tr key={p.persona}>
-                      <td>{p.persona}</td>
+                      <td>{name(p.persona)}</td>
                       <td className="num">{p.runs}</td>
                       <td className="num">{p.completed}</td>
                       <td className="num">{p.abandoned}</td>
@@ -117,6 +118,7 @@ export default function Analytics() {
 }
 
 function Heatmap({ map }: { map: Data["heatmaps"][number] }) {
+  const name = useNames();
   const [open, setOpen] = useState<string>();
   const selected = map.pages.find((p) => p.page === open);
   return (
@@ -164,7 +166,7 @@ function Heatmap({ map }: { map: Data["heatmaps"][number] }) {
                 <li key={i}>
                   <Badge value={c.outcome} />
                   <Link to={`/runs/${c.run_id}/replay?persona=${c.persona}&step=${c.step}`}>
-                    {c.persona}, step {c.step} of {c.run_id}
+                    {name(c.persona)}, step {c.step} of {c.run_id}
                   </Link>
                   <span className="muted small">{c.reason}</span>
                 </li>

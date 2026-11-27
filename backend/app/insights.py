@@ -79,27 +79,28 @@ async def _twin_activity(store: Store, workspace_id: str, run_ids: set | None) -
 async def dashboard(store: Store, workspace_id: str = "default", project_id: str | None = None) -> dict:
     warnings = []
     runs = await _runs(store, workspace_id, project_id)
-    reports = await _reports(store, runs)
+
+    async def optional(what, warning):
+        try:
+            return await what
+        except StoreError as e:
+            log.warning("%s", e)
+            warnings.append(warning)
+
+    reports, stored, twins = await asyncio.gather(
+        _reports(store, runs),
+        optional(store.list_records("project"),
+                 "Projects could not be read. Check that migration 003_records.sql has been applied."),
+        optional(_twin_activity(store, workspace_id, {r["id"] for r in runs} if project_id else None),
+                 "Digital twins could not be read. Check that migration 002 has been applied."))
     all_findings = [(run, f) for run, report in reports for f in report["findings"]]
     waiting = sorted((x for x in all_findings if x[1]["review_status"] == "pending"),
                      key=lambda x: (-x[1]["priority"], x[0]["id"], x[1]["id"]))
 
-    projects, names = None, {}
-    try:
-        records = [p for p in await store.list_records("project") if _ws(p) == workspace_id]
-        names = {p["id"]: p["name"] for p in records}
-        projects = {"active": sum(not p["archived"] for p in records), "archived": sum(p["archived"] for p in records)}
-    except StoreError as e:
-        log.warning("projects unavailable: %s", e)
-        records = []
-        warnings.append("Projects could not be read. Check that migration 003_records.sql has been applied.")
-
-    twins = None
-    try:
-        twins = await _twin_activity(store, workspace_id, {r["id"] for r in runs} if project_id else None)
-    except StoreError as e:
-        log.warning("twins unavailable: %s", e)
-        warnings.append("Digital twins could not be read. Check that migration 002 has been applied.")
+    records = [p for p in stored or [] if _ws(p) == workspace_id]
+    names = {p["id"]: p["name"] for p in records}
+    projects = None if stored is None else {"active": sum(not p["archived"] for p in records),
+                                            "archived": sum(p["archived"] for p in records)}
 
     activity = []
     for r in runs[:30]:

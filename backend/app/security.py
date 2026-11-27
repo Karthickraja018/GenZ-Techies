@@ -63,7 +63,8 @@ def _mac(text: str) -> str:
 
 
 def sign(path: str, ttl: int = LINK_TTL_S) -> str:
-    expires = int(time.time()) + ttl
+    # rounded up to a quarter hour, so the same screenshot keeps one URL and the browser can cache it
+    expires = (int(time.time() + ttl) // 900 + 1) * 900
     return f"{path}?exp={expires}&sig={_mac(f'{path}|{expires}')}"
 
 

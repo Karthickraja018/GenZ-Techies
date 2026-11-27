@@ -4,12 +4,15 @@ import json
 
 import httpx
 import pytest
+import yaml
 
 from app.agent.actions import Action, InvalidAction, validate
 from app.llm import Gateway, Image, LLMError
+from app.llm.gateway import CONFIG_PATH
 from app.llm.limiter import LaneLimiter
 
 STATE = {"elements": [{"id": 1}]}
+CHAIN = len(yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))["roles"]["decide"])
 GOOD = {"action": "click", "target": 1}
 
 
@@ -126,12 +129,12 @@ def test_page_check_rejects_unknown_target():
 
 def test_all_lanes_failing_raises_instead_of_looping():
     error, seen, _ = run(lambda r, n: httpx.Response(500))
-    assert isinstance(error, LLMError) and len(seen) == 4
+    assert isinstance(error, LLMError) and len(seen) == 2 * CHAIN  # two tries per lane
 
 
 def test_daily_quota_gives_up_without_waiting_an_hour():
     error, seen, clock = run(lambda r, n: httpx.Response(429, text="limit: requests per day"))
-    assert isinstance(error, LLMError) and len(seen) == 2 and clock.t - 1000 < 130
+    assert isinstance(error, LLMError) and len(seen) == CHAIN and clock.t - 1000 < 130
 
 
 def test_no_keys(monkeypatch):

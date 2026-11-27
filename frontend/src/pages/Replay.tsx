@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { asset } from "../api";
-import { useApi } from "../hooks";
+import { useApi, useNames } from "../hooks";
 import type { FindingsReport, NetworkEvent, PersonaReplay, Run, Step } from "../types";
 import { Badge, Card, Empty, isActive, Load, Page, Screenshot, Table, Tag, words } from "../ui";
 
@@ -19,7 +19,9 @@ function problem(s: Step): { tone: "tool" | "friction"; text: string } | undefin
 const describe = (s: Step) =>
   s.action === "arrived"
     ? "Reached the goal page"
-    : `${words(s.action)}${s.target_name ? ` "${s.target_name}"` : s.value ? ` "${s.value}"` : ""}`;
+    : `${words(s.action)}${
+        s.target_name ? ` "${s.target_name}"` : s.value ? ` "${s.value}"` : s.action === "click" ? " an unnamed control" : ""
+      }`;
 
 const path = (url?: string) => url?.replace(/^https?:\/\/[^/]+\/(shop\/)?v\d+\//, "") ?? "-";
 const clock = (ms?: number) =>
@@ -101,6 +103,7 @@ export default function Replay() {
   const active = isActive(run.data?.status);
   const replay = useApi<PersonaReplay[]>(`/api/runs/${runId}/replay`, () => active);
   const findings = useApi<FindingsReport>(run.data?.status === "done" ? `/api/runs/${runId}/findings` : null);
+  const name = useNames();
 
   const people = replay.data ?? [];
   const person = people.find((p) => p.persona === params.get("persona")) ?? people[0];
@@ -142,6 +145,15 @@ export default function Replay() {
     current.scrollIntoView({ block: "nearest" });
   }, [index, person?.persona]);
 
+  // fetch the neighbouring screenshots early, so stepping through does not wait for each one
+  const nearby = [events[index + 1], events[index - 1]]
+    .flatMap((e) => [e?.screenshot_url, e?.screenshot_after_url])
+    .filter(Boolean)
+    .join(" ");
+  useEffect(() => {
+    nearby.split(" ").filter(Boolean).forEach((url) => (new Image().src = asset(url)));
+  }, [nearby]);
+
   const findingsAt = (persona: string, n: number) =>
     findings.data?.findings.filter((f) => f.evidence.some((e) => e.persona === persona && e.step === n)) ?? [];
 
@@ -171,7 +183,7 @@ export default function Replay() {
               <div className="tabs" role="group" aria-label="Participant">
                 {people.map((p) => (
                   <button key={p.persona} aria-pressed={p.persona === person.persona} onClick={() => go(p.persona)}>
-                    {p.persona} <Badge value={p.outcome ?? "running"} />
+                    {name(p.persona)} <Badge value={p.outcome ?? "running"} />
                   </button>
                 ))}
               </div>

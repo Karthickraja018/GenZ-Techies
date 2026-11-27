@@ -30,6 +30,32 @@ export const whenSignedOut = (handler: () => void) => {
   onSignedOut = handler;
 };
 
+/** The last good answer per path, shown at once while a fresh one is fetched. Any write empties it. */
+const answers = new Map<string, unknown>();
+const pending = new Map<string, Promise<unknown>>();
+let generation = 0;
+export function forget() {
+  generation += 1;
+  answers.clear();
+  pending.clear();
+}
+export const remembered = <T>(path: string) => answers.get(path) as T | undefined;
+
+/** Requests in progress, for the loading bar. */
+let active = 0;
+const watchers = new Set<() => void>();
+const count = (by: number) => {
+  active += by;
+  watchers.forEach((w) => w());
+};
+export const activity = {
+  subscribe(watcher: () => void) {
+    watchers.add(watcher);
+    return () => void watchers.delete(watcher);
+  },
+  busy: () => active > 0,
+};
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -57,15 +83,19 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
   const workspace = stored.get("workspace");
   if (workspace) headers.set("X-Workspace", workspace);
   let response: Response;
+  count(1);
   try {
     response = await fetch(API_BASE + path, { ...init, headers });
   } catch {
     throw new ApiError(0, "Cannot reach the backend. Check that it is running (a sleeping server takes a minute).");
+  } finally {
+    count(-1);
   }
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     if (response.status === 401 && token && !path.startsWith("/api/auth/login")) {
       stored.set("session", "");
+      forget();
       onSignedOut();
     }
     throw new ApiError(response.status, describe(response.status, body));
@@ -82,12 +112,32 @@ export async function get<T>(path: string): Promise<T> {
   }
 }
 
+/** `get` for screens: identical requests already in flight are shared, and the answer is remembered. */
+export function load<T>(path: string): Promise<T> {
+  let request = pending.get(path) as Promise<T> | undefined;
+  if (!request) {
+    const started = generation;
+    const mine: Promise<T> = get<T>(path)
+      .then((data) => {
+        if (started === generation) answers.set(path, data);
+        return data;
+      })
+      .finally(() => {
+        if (pending.get(path) === mine) pending.delete(path);
+      });
+    pending.set(path, mine);
+    request = mine;
+  }
+  return request;
+}
+
 async function write<T>(method: "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
+  forget();
   const response = await send(path, {
     method,
     body: body === undefined ? undefined : JSON.stringify(body),
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
-  });
+  }).finally(forget); // reads that started during the write may be out of date
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
 }
 

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { download, getText, post } from "../api";
-import { useAction, useApi } from "../hooks";
+import { useAction, useApi, useNames } from "../hooks";
 import { useSession } from "../session";
 import type { Briefing, FindingsReport, Project, Run, RunMetrics } from "../types";
 import { Badge, Card, Empty, ErrorNote, isActive, Load, Page, Stat, Table, Tag, when, words } from "../ui";
@@ -29,6 +29,7 @@ export default function RunDetail() {
   const project = useApi<Project>(run.data?.request.project_id ? `/api/projects/${run.data.request.project_id}` : null);
   const [report, setReport] = useState<string>();
   const action = useAction();
+  const name = useNames();
 
   return (
     <Page
@@ -78,6 +79,20 @@ export default function RunDetail() {
                   {r.status === "failed" && `Failed ${when(r.finished_at)}. Steps recorded before the failure are kept.`}
                   {r.status === "cancelled" && `Cancelled ${when(r.finished_at)}. Steps recorded before cancelling are kept.`}
                 </p>
+                {isActive(r.status) && (
+                  <>
+                    <progress
+                      max={r.request.personas.length + 1}
+                      value={r.summary.filter((s) => s.outcome).length}
+                      aria-label="Participants finished"
+                    />
+                    <p className="muted small">
+                      {r.summary.filter((s) => s.outcome).length} of {r.request.personas.length} participants finished,{" "}
+                      {r.summary.reduce((n, s) => n + s.steps, 0)} steps recorded,{" "}
+                      {Math.max(0, Math.round(Date.now() / 1000 - r.created_at))} s since the run was queued.
+                    </p>
+                  </>
+                )}
                 <ErrorNote message={r.error ?? undefined} />
                 <ErrorNote message={action.error} />
                 <dl className="facts">
@@ -128,7 +143,7 @@ export default function RunDetail() {
                     return (
                       <tr key={s.persona}>
                         <td>
-                          {snapshot ? <Link to={`/twins/${s.persona}`}>{snapshot.persona.name}</Link> : s.persona}
+                          {snapshot ? <Link to={`/twins/${s.persona}`}>{snapshot.persona.name}</Link> : name(s.persona)}
                           {snapshot && (
                             <div className="muted small">
                               version {snapshot.persona.twin.version}, {snapshot.context?.patterns.length ?? 0} history patterns
@@ -149,7 +164,7 @@ export default function RunDetail() {
                   {isActive(r.status) &&
                     waiting.map((p) => (
                       <tr key={p}>
-                        <td>{p}</td>
+                        <td>{r.request.twin_snapshots?.[p]?.persona.name ?? name(p)}</td>
                         <td>
                           <Badge value="queued" label="not started" />
                         </td>

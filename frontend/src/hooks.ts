@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { get } from "./api";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { activity, load, remembered } from "./api";
+import type { Persona, Twin } from "./types";
 
 export interface Loaded<T> {
   data: T | undefined;
@@ -10,9 +11,10 @@ export interface Loaded<T> {
 
 /**
  * GET a path. `pollWhile` keeps refreshing every 2 s while it returns true.
- * A null path means "not needed yet". Old data stays visible while the same path reloads.
+ * A null path means "not needed yet". Old data stays visible while the same path reloads, and a path
+ * seen before shows its last answer at once. Pass `fresh` where that answer would seed an edit form.
  */
-export function useApi<T>(path: string | null, pollWhile?: (data: T | undefined) => boolean): Loaded<T> {
+export function useApi<T>(path: string | null, pollWhile?: (data: T | undefined) => boolean, fresh = false): Loaded<T> {
   const [state, setState] = useState<{ path: string | null; data?: T; error?: string }>({ path });
   const [tick, setTick] = useState(0);
   const poll = useRef(pollWhile);
@@ -25,10 +27,11 @@ export function useApi<T>(path: string | null, pollWhile?: (data: T | undefined)
     const run = async () => {
       let data: T | undefined;
       try {
-        data = await get<T>(path);
+        data = await load<T>(path);
         if (live) setState({ path, data });
       } catch (e) {
-        if (live) setState((s) => ({ path, data: s.path === path ? s.data : undefined, error: (e as Error).message }));
+        const earlier = fresh ? undefined : remembered<T>(path);
+        if (live) setState((s) => ({ path, data: s.path === path ? (s.data ?? earlier) : earlier, error: (e as Error).message }));
       }
       if (live && poll.current?.(data)) timer = window.setTimeout(run, 2000);
     };
@@ -37,13 +40,15 @@ export function useApi<T>(path: string | null, pollWhile?: (data: T | undefined)
       live = false;
       window.clearTimeout(timer);
     };
-  }, [path, tick]);
+  }, [path, tick, fresh]);
 
-  const current = state.path === path ? state : { path };
+  const answered = state.path === path && (state.data !== undefined || state.error !== undefined);
+  const data = answered ? state.data : path && !fresh ? remembered<T>(path) : undefined;
+  const error = answered ? state.error : undefined;
   return {
-    data: (current as { data?: T }).data,
-    error: (current as { error?: string }).error,
-    loading: !!path && !("data" in current && current.data !== undefined) && !("error" in current && current.error),
+    data,
+    error,
+    loading: !!path && data === undefined && !error,
     reload: useCallback(() => setTick((t) => t + 1), []),
   };
 }
@@ -64,4 +69,20 @@ export function useAction() {
     }
   }, []);
   return { busy, error, run, setError };
+}
+
+/** True while any request is in progress. */
+export const useBusy = () => useSyncExternalStore(activity.subscribe, activity.busy);
+
+/** A participant id as people know it: the twin's or persona's name. Ids carry a workspace prefix. */
+export function useNames() {
+  const twins = useApi<Twin[]>("/api/twins");
+  const personas = useApi<Persona[]>("/api/personas");
+  return useCallback(
+    (id: string) =>
+      twins.data?.find((t) => t.id === id)?.profile.name ??
+      personas.data?.find((p) => p.id === id)?.name ??
+      id.replace(/^ws_[0-9a-f]+_/, ""),
+    [twins.data, personas.data],
+  );
 }

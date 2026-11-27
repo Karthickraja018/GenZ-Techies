@@ -320,7 +320,7 @@ export function ProjectKnowledge({ projectId }: { projectId: string }) {
 export function KnowledgeItem() {
   const { itemId } = useParams();
   const { canWrite } = useSession();
-  const item = useApi<KnowledgeEntry>(`/api/knowledge/${itemId}`);
+  const item = useApi<KnowledgeEntry>(`/api/knowledge/${itemId}`, undefined, true);
   const [status, setStatus] = useState("");
   const [reason, setReason] = useState("");
   const [owner, setOwner] = useState<string>();

@@ -3,12 +3,19 @@
 Uses the secret / service_role key, which bypasses row-level security: backend only, never the frontend.
 """
 import asyncio
+import copy
 import time
 
 import httpx
 
 BUCKET = "screenshots"
 NOT_REPEATABLE = ("/rpc/claim_run", "/rpc/create_twin", "/rpc/add_twin_version")
+# Read by every signed-in request. Writes through this store clear them at once; the age limit only bounds
+# changes made by another process (a script, a second server).
+CACHED_KINDS = ("session", "user", "workspace")
+CACHE_S = 15.0
+# Reuse connections between page clicks: a new TLS handshake costs several round trips.
+LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=60)
 
 
 class StoreError(RuntimeError):
@@ -19,8 +26,10 @@ class SupabaseStore:
     def __init__(self, url: str, key: str, client: httpx.AsyncClient | None = None, retry_delay: float = 1.0):
         self.url = url.rstrip("/")
         self.headers = {"apikey": key, "Authorization": f"Bearer {key}"}
-        self.client = client or httpx.AsyncClient(timeout=30)
+        self.client = client or httpx.AsyncClient(timeout=30, limits=LIMITS)
         self.retry_delay = retry_delay
+        self._cache: dict[tuple, tuple[float, object]] = {}
+        self._writes = {kind: 0 for kind in CACHED_KINDS}
 
     async def _request(self, method: str, path: str, *, headers=None, allow=(), **kwargs) -> httpx.Response:
         """All calls here are safe to repeat (reads, upserts, idempotent updates), except the NOT_REPEATABLE RPCs."""
@@ -181,17 +190,46 @@ class SupabaseStore:
         return [r["data"] for r in rows]
 
     # --- records (supabase/migrations/003_records.sql) ---
+    def _forget(self, kind: str):
+        if kind in CACHED_KINDS:
+            self._writes[kind] += 1
+            self._cache = {k: v for k, v in self._cache.items() if k[0] != kind}
+
     async def save_record(self, kind, record):
-        await self._upsert("records", {"kind": kind, "id": record["id"], "data": record,
-                                       "created_at": record["created_at"]}, "kind,id")
+        self._forget(kind)
+        try:
+            await self._upsert("records", {"kind": kind, "id": record["id"], "data": record,
+                                           "created_at": record["created_at"]}, "kind,id")
+        finally:  # even a failed write may have reached the database
+            self._forget(kind)
+
+    async def _cached(self, key: tuple, load):
+        """`load()` for slow-changing record kinds, remembered for CACHE_S. Callers get their own copy."""
+        kind = key[0]
+        if kind not in CACHED_KINDS:
+            return await load()
+        hit = self._cache.get(key)
+        if hit and time.monotonic() - hit[0] < CACHE_S:
+            return copy.deepcopy(hit[1])
+        writes, started = self._writes[kind], time.monotonic()
+        value = await load()
+        if value is not None and writes == self._writes[kind]:  # not overtaken by a write
+            self._cache[key] = (started, value)
+        return copy.deepcopy(value)
 
     async def get_record(self, kind, record_id):
-        rows = await self._select("records", kind=f"eq.{kind}", id=f"eq.{record_id}", select="data")
-        return rows[0]["data"] if rows else None
+        async def load():
+            rows = await self._select("records", kind=f"eq.{kind}", id=f"eq.{record_id}", select="data")
+            return rows[0]["data"] if rows else None
+
+        return await self._cached((kind, record_id), load)
 
     async def list_records(self, kind):
-        rows = await self._select("records", kind=f"eq.{kind}", select="data", order="created_at,id")
-        return [r["data"] for r in rows]
+        async def load():
+            rows = await self._select("records", kind=f"eq.{kind}", select="data", order="created_at,id")
+            return [r["data"] for r in rows]
+
+        return await self._cached((kind, None), load)
 
     async def close(self):
         await self.client.aclose()

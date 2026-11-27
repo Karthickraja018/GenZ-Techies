@@ -61,9 +61,12 @@ export function Load<T>({ from, children }: { from: Loaded<T>; children: (data: 
         </div>
       )}
       {from.loading && (
-        <p className="muted" role="status">
-          Loading...
-        </p>
+        <div className="loading" role="status">
+          <span className="muted small">Loading...</span>
+          <span className="skeleton" aria-hidden="true" />
+          <span className="skeleton" aria-hidden="true" />
+          <span className="skeleton short" aria-hidden="true" />
+        </div>
       )}
       {from.data !== undefined && children(from.data)}
     </>

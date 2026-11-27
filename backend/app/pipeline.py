@@ -86,6 +86,7 @@ async def _run_personas(store, run, personas, journey, decider, base_url, extern
                     options["headers"] = {"X-PP-Session": session}  # only ever sent to our own demo shop
                 result = await run_persona(browser, persona, journey, decider, base_url, save_shot, on_step,
                                            options=options)
+                result["name"] = persona.get("name")  # for readable finding titles
                 if guard and guard.blocked:
                     result["blocked_requests"] = guard.blocked[:20]
                 if not external:

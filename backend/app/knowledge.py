@@ -4,6 +4,7 @@ Knowledge items are records of kind "knowledge", scoped to a workspace and (usua
 reviews are read from earlier runs' reports, never copied. Nothing is suppressed: a match only links new
 evidence and adds context for the reviewer.
 """
+import asyncio
 import logging
 import re
 import time
@@ -48,13 +49,11 @@ async def earlier_findings(store, workspace_id: str, project_id: str, journey_id
             and r["request"].get("project_id") == project_id
             and (not journey_id or r["request"]["journey"] == journey_id)
             and (before is None or r["created_at"] < before)][:limit]
-    out = []
-    for run in runs:
-        report = await store.get_report(run["id"])
-        if report:
-            reviewed = findings.apply_reviews(report, await store.get_reviews(run["id"]))
-            out += [(run, f) for f in reviewed["findings"]]
-    return out
+    async def one(run):
+        report, reviews = await asyncio.gather(store.get_report(run["id"]), store.get_reviews(run["id"]))
+        return [(run, f) for f in findings.apply_reviews(report, reviews)["findings"]] if report else []
+
+    return [pair for group in await asyncio.gather(*(one(r) for r in runs)) for pair in group]
 
 
 def _line(kind: str, text: str) -> str:

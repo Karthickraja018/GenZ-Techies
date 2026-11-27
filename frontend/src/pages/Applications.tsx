@@ -116,7 +116,7 @@ export function Applications() {
 export function ApplicationDetail() {
   const { appId } = useParams();
   const { canWrite } = useSession();
-  const app = useApi<Application>(`/api/applications/${appId}`);
+  const app = useApi<Application>(`/api/applications/${appId}`, undefined, true);
   const journeys = useApi<JourneyDef[]>(`/api/journeys?application_id=${appId}&include_inactive=true`);
   const [checks, setChecks] = useState<Record<string, Preflight>>({});
   const [envs, setEnvs] = useState<EnvDraft[] | null>(null);

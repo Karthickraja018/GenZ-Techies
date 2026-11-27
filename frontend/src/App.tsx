@@ -19,11 +19,12 @@ import TwinDetail from "./pages/TwinDetail";
 import { EditTwin, NewTwin } from "./pages/TwinForm";
 import Twins from "./pages/Twins";
 import WorkspaceFindings from "./pages/WorkspaceFindings";
+import { useBusy } from "./hooks";
 import { useSession } from "./session";
 import { Empty, Page } from "./ui";
 
 const NAV: [string, [to: string, label: string][]][] = [
-  ["Workspace", [["/", "Dashboard"], ["/projects", "Projects"], ["/applications", "Applications"], ["/journeys", "Journeys"]]],
+  ["Overview", [["/", "Dashboard"], ["/projects", "Projects"], ["/applications", "Applications"], ["/journeys", "Journeys"]]],
   ["Testing", [["/runs/new", "New test run"], ["/runs", "Runs and reports"], ["/findings", "All findings"]]],
   ["Intelligence", [["/twins", "Digital twins"]]],
   ["Analytics", [["/analytics", "Analytics and heatmap"], ["/compare", "Compare runs"]]],
@@ -33,6 +34,7 @@ const NAV: [string, [to: string, label: string][]][] = [
 export default function App() {
   const { pathname } = useLocation();
   const { me, checking, switchTo, signOut } = useSession();
+  const busy = useBusy();
   if (checking) {
     return (
       <p className="muted" role="status" style={{ padding: 24 }}>
@@ -43,6 +45,7 @@ export default function App() {
   if (!me) return <Auth />;
   return (
     <div className="shell">
+      {busy && <div className="busy-bar" aria-hidden="true" />}
       <a className="skip" href="#main">
         Skip to content
       </a>

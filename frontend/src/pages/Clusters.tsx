@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { patch, post } from "../api";
-import { useAction, useApi } from "../hooks";
+import { useAction, useApi, useNames } from "../hooks";
 import { useSession } from "../session";
 import type { Cluster } from "../types";
 import { Badge, Card, Empty, ErrorNote, Load, Page, Tag, when, words } from "../ui";
@@ -79,6 +79,7 @@ function ClusterCard({ runId, cluster: c, onChange }: { runId: string; cluster: 
   const [comment, setComment] = useState("");
   const [title, setTitle] = useState("");
   const { busy, error, run, setError } = useAction();
+  const name = useNames();
   const decide = (status: string, extra: Record<string, unknown> = {}) => {
     if (status === "rejected" && !comment.trim()) {
       setError("Say why the grouping is wrong.");
@@ -123,7 +124,7 @@ function ClusterCard({ runId, cluster: c, onChange }: { runId: string; cluster: 
         <ul className="list">
           {Object.entries(c.impacts).map(([persona, impact]) => (
             <li key={persona}>
-              <strong>{persona}</strong>
+              <strong>{name(persona)}</strong>
               {impact.outcome && <Badge value={impact.outcome} />}
               <span>{impact.summary}</span>
               <span className="small">

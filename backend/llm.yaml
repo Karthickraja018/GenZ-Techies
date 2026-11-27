@@ -28,8 +28,42 @@ lanes:
     extra:
       reasoning_effort: none     # no thinking tokens, saves the small TPM budget
 
+  # Fallbacks, used only when the lanes above are rate limited or failing (probed 2026-11-28).
+  # rpm/tpm are cautious guesses: check them in the provider consoles.
+  groq_gpt_oss_120b:
+    adapter: openai_compat
+    base_url: https://api.groq.com/openai/v1
+    model: openai/gpt-oss-120b   # text only: decides without the screenshot
+    key_env: GROQ_API_KEY
+    vision: false
+    rpm: 30
+    tpm: 8000
+    extra:
+      reasoning_effort: low
+
+  groq_gpt_oss_20b:
+    adapter: openai_compat
+    base_url: https://api.groq.com/openai/v1
+    model: openai/gpt-oss-20b    # text only
+    key_env: GROQ_API_KEY
+    vision: false
+    rpm: 30
+    tpm: 8000
+    extra:
+      reasoning_effort: low
+
+  gemini_lite_31:
+    adapter: gemini
+    model: gemini-3.1-flash-lite
+    key_env: GEMINI_API_KEY
+    vision: true
+    image_tokens: 1100
+    rpm: 10
+    tpm: 200000
+
+# Order is preference: Gemini first, then Groq. Lanes that can see the screenshot come before text-only ones.
 roles:
-  decide:  [gemini_lite, groq_qwen]
-  audit:   [gemini_lite, groq_qwen]
-  persona: [gemini_lite, groq_qwen]
-  write:   [gemini_lite, groq_qwen]
+  decide:  [gemini_lite, groq_qwen, gemini_lite_31, groq_gpt_oss_120b, groq_gpt_oss_20b]
+  audit:   [gemini_lite, groq_qwen, gemini_lite_31]
+  persona: [gemini_lite, groq_qwen, gemini_lite_31, groq_gpt_oss_120b, groq_gpt_oss_20b]
+  write:   [gemini_lite, groq_qwen, groq_gpt_oss_120b, groq_gpt_oss_20b, gemini_lite_31]

@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from "react-router";
-import { useApi } from "../hooks";
+import { useApi, useNames } from "../hooks";
 import type { BriefFinding, CompareSide, Comparison, RunListItem } from "../types";
 import { Badge, Card, Empty, Load, Page, percent, Table, when, words } from "../ui";
 
@@ -10,6 +10,7 @@ export default function Compare() {
   const a = params.get("a") ?? "";
   const b = params.get("b") ?? "";
   const runs = useApi<RunListItem[]>("/api/runs");
+  const name = useNames();
   const result = useApi<Comparison>(a && b && a !== b ? `/api/runs/${a}/compare/${b}` : null);
   const done = runs.data?.filter((r) => r.status === "done") ?? [];
 
@@ -65,8 +66,8 @@ export default function Compare() {
               {c.twins.length === 0 && <Empty>The runs share no participants.</Empty>}
               {c.twins.map((t) => (
                 <div key={t.persona}>
-                  <h3>{t.persona}</h3>
-                  <Table label={`Comparison for ${t.persona}`} head={["Measure", "A", "B", "B minus A"]}>
+                  <h3>{name(t.persona)}</h3>
+                  <Table label={`Comparison for ${name(t.persona)}`} head={["Measure", "A", "B", "B minus A"]}>
                     <tr>
                       <td>Outcome</td>
                       <td>

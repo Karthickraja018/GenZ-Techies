@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { useApi } from "../hooks";
+import { useApi, useNames } from "../hooks";
 import type { Band, Project, ReviewStatus } from "../types";
 import { Badge, Empty, Load, Page, Table, Tag, when } from "../ui";
 
@@ -27,6 +27,7 @@ export default function WorkspaceFindings() {
   const projects = useApi<Project[]>("/api/projects");
   const query = new URLSearchParams({ ...(project ? { project_id: project } : {}), ...(status ? { status } : {}), ...(band ? { band } : {}) });
   const rows = useApi<Row[]>(`/api/findings?${query}`);
+  const name = useNames();
   return (
     <Page title="All findings" intro="Findings from the 25 newest finished runs in this workspace.">
       <div className="row filters">
@@ -74,7 +75,7 @@ export default function WorkspaceFindings() {
                     <td>
                       <Link to={`/runs/${f.run_id}/findings?finding=${f.id}`}>{f.title}</Link>
                       <div className="muted small">
-                        <Tag>{f.category}</Tag> {f.personas.join(", ")}
+                        <Tag>{f.category}</Tag> {f.personas.map(name).join(", ")}
                       </div>
                     </td>
                     <td>

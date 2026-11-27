@@ -1,6 +1,8 @@
 """Supabase store request shapes and retries, against a fake transport (not a real database)."""
 import asyncio
 import json
+import re
+from pathlib import Path
 
 import httpx
 import pytest
@@ -125,3 +127,44 @@ def test_local_records_are_upserted_and_listed_oldest_first(tmp_path):
         assert await store.list_runs() == []  # records are not mistaken for runs
 
     asyncio.run(go())
+
+
+def test_sign_in_records_are_cached_until_written():
+    reads = []
+
+    def transport(request):
+        if request.method == "GET":
+            reads.append(request.url.params["kind"])
+            return httpx.Response(200, json=[{"data": {"id": "u", "members": []}}])
+        return httpx.Response(201)
+
+    async def go():
+        store = SupabaseStore("https://x.supabase.co", "sb-key",
+                              client=httpx.AsyncClient(transport=httpx.MockTransport(transport)))
+        first = await store.get_record("workspace", "u")
+        first["members"].append("changed by the caller")
+        assert (await store.get_record("workspace", "u"))["members"] == [] and len(reads) == 1  # cached, own copy
+        await store.save_record("workspace", {"id": "u", "created_at": 1.0})
+        await store.get_record("workspace", "u")
+        assert len(reads) == 2  # a write clears it at once
+        await store.get_record("project", "u")
+        await store.get_record("project", "u")
+        assert len(reads) == 4  # other kinds are always read
+        await store.close()
+
+    asyncio.run(go())
+
+
+def test_every_run_field_the_app_writes_is_a_column():
+    """The local store accepts any field; Supabase rejects one that no migration created."""
+    backend = Path(__file__).parent.parent
+    sql = "".join(p.read_text(encoding="utf-8") for p in
+                  [backend / "supabase" / "schema.sql", *sorted((backend / "supabase" / "migrations").glob("*.sql"))])
+    table = re.search(r"create table if not exists runs \((.*?)\n\);", sql, re.S).group(1)
+    columns = set(re.findall(r"^\s*(\w+)\s", table, re.M))
+    columns |= set(re.findall(r"alter table runs add column if not exists (\w+)", sql))
+    written = set()
+    for source in (backend / "app").rglob("*.py"):
+        for call in re.findall(r"\.update_run\(\w+(?:\[\"id\"\])?,((?:[^()]|\([^()]*\))*)\)", source.read_text(encoding="utf-8")):
+            written |= set(re.findall(r"(\w+)=(?!=)", call))
+    assert {"status", "cancel_requested"} <= written and written <= columns, written - columns

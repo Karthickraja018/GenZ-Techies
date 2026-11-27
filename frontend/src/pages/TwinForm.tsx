@@ -178,7 +178,7 @@ function Generator({ onDraft }: { onDraft: (p: TwinProfile, model: string) => vo
 export function NewTwin() {
   const [params] = useSearchParams();
   const from = params.get("from");
-  const source = useApi<Twin>(from ? `/api/twins/${from}` : null);
+  const source = useApi<Twin>(from ? `/api/twins/${from}` : null, undefined, true);
   const navigate = useNavigate();
   const [draft, setDraft] = useState<{ profile: TwinProfile; model: string; n: number }>();
   const form = (initial: TwinProfile) => (
@@ -212,7 +212,7 @@ export function NewTwin() {
 
 export function EditTwin() {
   const { twinId } = useParams();
-  const twin = useApi<Twin>(`/api/twins/${twinId}`);
+  const twin = useApi<Twin>(`/api/twins/${twinId}`, undefined, true);
   const navigate = useNavigate();
   return (
     <Page

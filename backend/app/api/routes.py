@@ -61,10 +61,10 @@ async def _run(request: Request, run_id: str, who: Principal) -> dict:
 async def _report(request: Request, run_id: str, who: Principal) -> dict:
     await _run(request, run_id, who)
     store = request.app.state.store
-    report = await store.get_report(run_id)
+    report, reviews = await asyncio.gather(store.get_report(run_id), store.get_reviews(run_id))
     if report is None:
         raise HTTPException(404, "no findings for this run yet")
-    report = findings.apply_reviews(report, await store.get_reviews(run_id))
+    report = findings.apply_reviews(report, reviews)
     for f in report["findings"]:
         f.setdefault("key", findings.engine.finding_key(f))
     return report
@@ -320,8 +320,8 @@ async def _markdown(request: Request, run_id: str, who: Principal) -> str:
     record = await store.get_record("aggregation", run_id)
     clusters = None
     if record:
-        clusters = [aggregate.with_reviews(c, await store.get_record("cluster_review", c["id"]))
-                    for c in record["clusters"]]
+        reviews = await asyncio.gather(*(store.get_record("cluster_review", c["id"]) for c in record["clusters"]))
+        clusters = [aggregate.with_reviews(c, r) for c, r in zip(record["clusters"], reviews)]
     return findings.render_md(run_id, report, run["summary"], run, await store.get_persona_runs(run_id), clusters)
 
 

@@ -168,7 +168,7 @@ const toData = (text: string) =>
 export function JourneyEditor() {
   const { journeyId } = useParams();
   const [params] = useSearchParams();
-  const existing = useApi<JourneyDef>(journeyId ? `/api/journeys/${journeyId}` : null);
+  const existing = useApi<JourneyDef>(journeyId ? `/api/journeys/${journeyId}` : null, undefined, true);
   const apps = useApi<Application[]>("/api/applications");
   return (
     <Page title={journeyId ? "Edit journey" : "Create journey"} intro={journeyId ? "Saving adds a version; runs keep the version they used." : undefined}>

@@ -77,10 +77,10 @@ async def principal(request: Request, authorization: str = Header(""), x_run_tok
     session = await store.get_record("session", security.token_id(token))
     if not session or session["expires_at"] < time.time():
         raise HTTPException(401, "your session has expired; sign in again")
-    user = await store.get_record("user", session["user_id"])
+    user, memberships = await asyncio.gather(store.get_record("user", session["user_id"]),
+                                             _workspaces_of(store, session["user_id"]))
     if not user:
         raise HTTPException(401, "account not found")
-    memberships = await _workspaces_of(store, user["id"])
     if not memberships:
         raise HTTPException(403, "you are not a member of any workspace")
     chosen = next(((ws, role) for ws, role in memberships if ws["id"] == x_workspace), None) if x_workspace else None

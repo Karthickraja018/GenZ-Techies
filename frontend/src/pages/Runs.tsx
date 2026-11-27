@@ -1,9 +1,10 @@
 import { Link } from "react-router";
-import { useApi } from "../hooks";
+import { useApi, useNames } from "../hooks";
 import type { RunListItem } from "../types";
 import { Badge, Empty, isActive, Load, Page, Table, Tag, when, words } from "../ui";
 
 export function RunTable({ runs }: { runs: RunListItem[] }) {
+  const name = useNames();
   return (
     <Table label="Test runs" head={["Run", "Status", "Mode", "Participants", "Completed", "Findings", "Open"]}>
       {runs.map((r) => (
@@ -20,7 +21,7 @@ export function RunTable({ runs }: { runs: RunListItem[] }) {
           <td>
             {r.request.decider === "mock" ? "Mock script" : "LLM"} {r.request.twins && <Tag>twins</Tag>}
           </td>
-          <td>{r.request.personas.join(", ")}</td>
+          <td>{r.request.personas.map((p) => r.request.twin_snapshots?.[p]?.persona.name ?? name(p)).join(", ")}</td>
           <td className="num">{r.status === "done" ? `${r.completed} of ${r.request.personas.length}` : "-"}</td>
           <td className="num">{r.findings ?? "-"}</td>
           <td className="nowrap">
