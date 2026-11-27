@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Product</title>
+<link rel="stylesheet" href="style.css"><script src="app.js"></script></head><body><main>
+<div id="p"></div></main>
+<script>
+const p=PRODUCTS.find(x=>x.id==new URLSearchParams(location.search).get('id'));
+// FLAW: "+" has no clear meaning
+document.getElementById('p').innerHTML=`<h2>${p.name}</h2><div class="price">$${p.price}</div>
+<div class="desc">${p.desc}</div><br><button class="btn" id="add">+</button>`;
+// FLAW: silent add, no confirmation
+document.getElementById('add').onclick=()=>{const c=get('cart',[]);c.push(p.id);set('cart',c)};
+</script></body></html>

@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Account</title>
+<link rel="stylesheet" href="style.css"><script src="app.js"></script></head><body><main>
+<h1>Account</h1>
+<div id="e"></div>
+<!-- FLAWS: inputs have no <label>, placeholders only; CTA says "Proceed"; error doesn't name the field -->
+<input id="n" placeholder="Name"><input id="m" placeholder="Contact">
+<input id="pw" type="password" placeholder="Secret"><div class="hint">8+ chars, 1 symbol</div>
+<button class="btn" id="go">Proceed</button></main>
+<script>
+document.getElementById('go').onclick=()=>{
+ const ok=n.value&&/@/.test(m.value)&&pw.value.length>=8&&/\W/.test(pw.value);
+ if(!ok){e.innerHTML='<div class="err">Something went wrong. Please try again.</div>';return}
+ set('user',{name:n.value,email:m.value});location.href='index.html'}
+</script></body></html>

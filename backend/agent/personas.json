@@ -1,0 +1,35 @@
+[
+  {
+    "id": "first_time",
+    "name": "First-time visitor",
+    "goal_style": "Explores carefully, reads every label, hesitates at unfamiliar wording.",
+    "experience_level": "beginner",
+    "behavior": {"reading_tendency": "high", "exploration": "high", "patience": "medium", "error_recovery": "low"},
+    "preferences": {"simple_language": true, "clear_feedback": true, "guided_navigation": true},
+    "constraints": {"prior_product_knowledge": false, "navigation_familiarity": false},
+    "limits": {"max_steps": 30, "max_same_action": 3},
+    "browser": {"zoom": 1.0, "keyboard_only": false}
+  },
+  {
+    "id": "low_vision",
+    "name": "Low-vision user",
+    "goal_style": "Uses 200% text zoom and navigates by keyboard only; needs readable text, visible focus and labelled controls.",
+    "experience_level": "intermediate",
+    "behavior": {"reading_tendency": "medium", "exploration": "low", "patience": "high", "error_recovery": "medium"},
+    "preferences": {"large_text": true, "high_contrast": true, "clear_feedback": true},
+    "constraints": {"low_vision": true, "keyboard_only": true},
+    "limits": {"max_steps": 35, "max_same_action": 3},
+    "browser": {"zoom": 2.0, "keyboard_only": true}
+  },
+  {
+    "id": "impatient",
+    "name": "Impatient power user",
+    "goal_style": "Wants the fastest path; gives up when asked for repeated information or too many steps.",
+    "experience_level": "expert",
+    "behavior": {"reading_tendency": "low", "exploration": "low", "patience": "low", "error_recovery": "high"},
+    "preferences": {"shortcuts": true, "autofill": true, "concise_forms": true},
+    "constraints": {"time_pressure": true},
+    "limits": {"max_steps": 14, "max_same_action": 2},
+    "browser": {"zoom": 1.0, "keyboard_only": false}
+  }
+]

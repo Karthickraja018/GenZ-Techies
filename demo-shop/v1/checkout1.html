@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Checkout 1/4</title>
+<link rel="stylesheet" href="style.css"><script src="app.js"></script></head><body><main>
+<h1>Step 1</h1><div id="e"></div>
+<input id="a" placeholder="Address"><input id="c" placeholder="City"><input id="z" placeholder="ZIP">
+<button class="btn" id="go">Next</button></main>
+<script>
+go.onclick=()=>{if(!(a.value&&c.value&&z.value)){e.innerHTML='<div class="err">Invalid input.</div>';return}
+ set('ship',{a:a.value,c:c.value,z:z.value});location.href='checkout2.html'}
+</script></body></html>
