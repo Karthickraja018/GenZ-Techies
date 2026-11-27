@@ -1,0 +1,59 @@
+human like the feedback and the particular person feed based of the yesterdays experience should be stored so that agent will not be think again and again
+
+
+click should be store so that when error occur jira ticket process area we can be used
+
+
+hidden failure and the 
+
+
+
+
+AI Persona-Based UX Testing Agent
+Problem Statement
+Traditional QA and functional testing confirm that features work, but they do not reveal real user-behavior problems such as confusion, hesitation, trust concerns, accessibility barriers, or journey abandonment. These usability gaps are usually discovered only after release, through customer feedback and support tickets, when they are expensive to fix.
+
+Challenge
+Build an AI testing agent that simulates diverse user personas (for example, a first-time user, an elderly user, a user with low vision, a non-native English speaker, or an impatient power user) navigating a web application to complete key journeys. The agent should record where each persona struggles, explain why, check accessibility, and produce a prioritized UX findings report with suggested fixes. A UX or QA lead reviews and accepts the findings.
+
+Scope note: Test 2–3 journeys on a simple demo app, using Playwright or Selenium combined with an LLM or vision model.
+
+Expected Capabilities
+•
+Persona library with goals, abilities, and behaviors
+•
+Browser automation that attempts real journeys (sign-up, checkout, form submission)
+•
+Friction detection: dead ends, confusing labels, too many steps, unclear errors
+•
+Accessibility checks (contrast, labels, keyboard navigation)
+•
+Screenshots and a step-by-step replay of each persona's journey
+•
+Prioritized findings with severity and suggested fixes
+•
+Comparison between two versions of the app
+•
+UX lead review and acceptance of findings
+Minimum Scope -must work in the demo
+1.
+At least three personas complete one journey on a demo app
+2.
+Step-by-step replay with screenshots
+3.
+Friction and accessibility findings with explanations
+4.
+Prioritized findings report
+Bonus -optional
+•
+Before/after comparison of two app versions
+•
+Journey abandonment heatmap
+•
+Export of findings as Jira tickets
+Suggested Data
+A simple demo web app (or an open-source e-commerce demo) with a few intentionally planted UX issues.
+
+Selected Stack
+
+React, FastAPI, playwright, Gemini API
