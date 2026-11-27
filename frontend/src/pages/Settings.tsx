@@ -166,14 +166,12 @@ function WorkspaceCard() {
               <>
                 <h3>Invite someone</h3>
                 <div className="row">
-                  <label>
-                    Role{" "}
-                    <select value={role} onChange={(e) => setRole(e.target.value)}>
+                  <label htmlFor="invite-role">Role</label>
+                  <select id="invite-role" value={role} onChange={(e) => setRole(e.target.value)}>
                       <option value="member">member (can test and review)</option>
                       <option value="viewer">viewer (read only)</option>
                       <option value="owner">owner (also settings)</option>
-                    </select>
-                  </label>
+                  </select>
                   <button
                     className="button"
                     disabled={action.busy}

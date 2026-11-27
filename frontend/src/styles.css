@@ -185,3 +185,4 @@ details summary { cursor: pointer; color: var(--accent); margin-top: 6px; }
 .grow { flex: 1 1 260px; }
 h2.section { margin: 24px 0 10px; }
 .prewrap { white-space: pre-wrap; }
+.replay > * { min-width: 0; }

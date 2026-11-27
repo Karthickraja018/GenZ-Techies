@@ -301,7 +301,7 @@ def test_whole_product(site):
         # settings: invitation for a read-only colleague
         page.goto(f"{web}/settings")
         expect(page.get_by_text("none configured: only mock runs are possible")).to_be_visible()
-        page.get_by_label("Role", exact=True).select_option("viewer")
+        page.locator("#invite-role").select_option("viewer")
         button("Create invitation code").click()
         code = page.locator(".note.ok code").inner_text()
         snap("settings")
