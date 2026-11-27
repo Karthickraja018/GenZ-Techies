@@ -1,15 +1,14 @@
 # Implementation status
 
-**Last verified: 2026-11-28**, on `main` at `9222d5e`. Update this file when something changes.
+**Last verified: 2026-11-28**, on `main` at `5ba8928`. Update this file when something changes.
 Per feature: [docs/FEATURE_IMPLEMENTATION_MATRIX.md](docs/FEATURE_IMPLEMENTATION_MATRIX.md). Plan:
 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md). Decisions: [decision.md](decision.md).
 
 ## Summary
 
-All modules of the specification are built in the backend and the React frontend and pass local tests with **mock**
-decisions: accounts and workspaces, external applications and custom journeys, network evidence, tester knowledge,
-cross-persona clusters, PDF and Jira export, audit log. **Not verified:** real-LLM runs with the new code, the
-Supabase migrations 003 and 004 on the real project, a real Jira site, and any deployment.
+All modules of the specification are built in the backend and the React frontend. A live demo with a real LLM and
+Supabase ran on 2026-11-28: results, speed and open problems are in [docs/DEMO_REPORT.md](docs/DEMO_REPORT.md).
+**Not verified:** a real Jira site, any deployment, and cancellation on Supabase (needs migration 005).
 
 ## Phases
 
@@ -23,7 +22,8 @@ Supabase migrations 003 and 004 on the real project, a real Jira site, and any d
 | 6 Applications, custom journeys, cancellation | Done | `test_platform`, `test_frontend_e2e`: URL safety, preflight, journey versions, cancel queued and running |
 | 7 Accounts, workspaces, roles | Done | `test_platform`, `test_frontend_e2e`: isolation, invitations, viewer cannot write |
 | 8 UI and UX polish | Done | `test_frontend_e2e` (2 passes on 2026-11-28): design tokens and self-hosted Atkinson Hyperlegible fonts, icon navigation with a phone menu, loading delays, busy buttons, toasts, inline confirmation for cancel run and remove member, error boundary, offline and expired-session notices, back links; axe light and dark, 390 px |
-| Real-LLM demo, Supabase, deployment | Not started | Needs keys, the migrations and hosting |
+| Real-LLM demo on Supabase | Done except cancellation | 8 live runs, [docs/DEMO_REPORT.md](docs/DEMO_REPORT.md) |
+| Deployment | Not started | Needs hosting |
 
 ## Tests
 
@@ -34,12 +34,12 @@ bottom of this file.
 
 | Item | State |
 |---|---|
-| 3 twins with the real LLM on v1 and v2 | Not run with this code |
-| Migrations 002, 003 and 004 on Supabase | Applied; checked 2026-11-28: all 11 tables and 3 functions present. The `cancelled` status (004) and app reads and writes are not yet exercised there |
-| Live LLM calls | Checked 2026-11-28: one text and one image call succeeded on each lane (`gemini_lite`, `groq_qwen`). No full run |
+| Migration `005_cancel_requested.sql` | Not applied on Supabase (checked 2026-11-28). Cancelling a run returns HTTP 503 until it is |
+| Failover on a real quota error | No limit was reached; covered by unit tests and one live Groq-only run |
+| Running API server | Restart it to load the speed fixes, the new model chain and the readable finding titles |
 | `backend/seed.py` | Ran to completion against a local store with mock decisions (2026-11-28). Not run against Supabase or with `--decider llm` |
 | Jira export against a real Jira site | Only against a simulated API |
-| Twin generation with a real model | Only with a fake LLM |
+| History effect on twins | One session with and one without history: no conclusion |
 | Render and Vercel deployments | Not done |
 | New UI in Safari, Firefox and on real phones | Checked only in Chromium (desktop and 390 px emulation) |
 | Performance on Render (512 MB, 0.1 CPU) | Not measured; keyboard walks and the 1.2 s feedback window lengthen runs |
@@ -59,10 +59,10 @@ bottom of this file.
 
 | # | Task |
 |---|---|
-| 1 | Seed Supabase (`python seed.py`) or sign up (the first account owns the `default` workspace) |
-| 2 | Real-LLM 3-twin runs on v1 and v2, plus a `use_history: false` baseline |
+| 1 | Apply migration 005, restart the API, cancel one run to confirm |
+| 2 | Merge findings about the same element; repeat history and baseline sessions |
 | 3 | Deploy (Render with `SECRET_KEY`, Vercel with `VITE_API_URL`), then set `ALLOW_SIGNUP=0` |
 | 4 | Connect Jira and export one accepted finding |
 | 5 | Record a fallback run; rehearse the Day-1 / Day-2 demo |
 
-Last full run: **83 passed** on 2026-11-28 (Windows, 8 min 45 s), including the browser test of the built frontend.
+Last full run: 2026-11-28, 85 passed and the browser test failed to start its servers while other work was running; the browser test then passed alone.

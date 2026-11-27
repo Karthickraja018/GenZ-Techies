@@ -322,7 +322,7 @@ async def seed(team: Team, app, shop: str, clock: Clock, decider: str):
     print(f"[{clock.at(12, '10:30')}] Pilot twin for older shoppers")
     senior = (await (await team("sofia")).post("/api/twins", {"profile": {
         **keyboard_profile, "name": "Senior Shopper (pilot)", "description": "Occasional online shopper, 70+.",
-        "experience_level": "novice", "abilities": {"technical_literacy": "low", "interaction": ["mouse"],
+        "experience_level": "beginner", "abilities": {"technical_literacy": "low", "interaction": ["mouse"],
                                                     "accessibility_needs": ["large text"]},
         "browser": {"keyboard_only": False}}}))["id"]
 

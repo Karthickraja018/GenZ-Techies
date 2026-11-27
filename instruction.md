@@ -86,7 +86,7 @@ adds data and refuses to run twice. Mock decisions take 20 to 40 minutes.
 
 ## Set up Supabase
 1. Create a project; open the SQL editor; run `backend/supabase/schema.sql`, then
-   `backend/supabase/migrations/002_behavioural_intelligence.sql`, `003_records.sql` and `004_accounts_and_cancel.sql`.
+   `backend/supabase/migrations/002_behavioural_intelligence.sql`, `003_records.sql`, `004_accounts_and_cancel.sql` and `005_cancel_requested.sql`.
 2. `SUPABASE_URL` is the project URL, `https://<project-ref>.supabase.co`, **not** the
    `postgresql://` connection string.
 3. `SUPABASE_KEY` is the **secret** key (`sb_secret_...`) or legacy `service_role` key, **not** the
