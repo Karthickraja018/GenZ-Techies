@@ -95,6 +95,25 @@ def test_premature_finish_is_rejected(shop):
     assert [e["result"] for e in result["events"]] == ["premature_finish"] * 2
 
 
+def test_a_page_that_moves_while_deciding_is_not_a_broken_control(shop):
+    class SlowSecondPress(MockDecider):
+        pressed = False
+
+        async def decide(self, persona, journey, state, history, image=None):
+            if self.pressed:  # the order is on its way: think until the page has moved on, then press again
+                await asyncio.sleep(4)
+                return {"action": "click", "target": next(e["id"] for e in state["elements"] if e["name"] == "OK")}, {}
+            action, meta = await super().decide(persona, journey, state, history, image)
+            if "checkout4" in state["url"] and action["action"] == "click":
+                self.pressed = True
+            return action, meta
+
+    result, _ = go(shop, "low_vision", "buy", SlowSecondPress())
+    assert result["outcome"] == "completed", result["reason"]
+    results = [e.get("result", "") for e in result["events"]]
+    assert any(r.startswith("stale") for r in results) and not any(r.startswith("failed") for r in results)
+
+
 def test_decider_crash_is_an_error_not_a_ux_finding(shop):
     result, _ = go(shop, "first_time", "register", Raises())
     assert result["outcome"] == "error" and "offline" in result["reason"]

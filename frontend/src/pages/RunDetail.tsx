@@ -4,7 +4,7 @@ import { download, getText, post } from "../api";
 import { useAction, useApi, useNames } from "../hooks";
 import { useSession } from "../session";
 import type { Briefing, FindingsReport, Project, Run, RunMetrics } from "../types";
-import { Badge, Card, Empty, ErrorNote, isActive, Load, Page, Stat, Table, Tag, when, words } from "../ui";
+import { Badge, Busy, Card, Confirm, Empty, ErrorNote, isActive, Load, Page, Stat, Table, Tag, when, words } from "../ui";
 
 type Metrics = RunMetrics & {
   accessibility: { failed: string[]; passed: string[]; inconclusive: string[]; pages_scanned: number; keyboard_walk: string };
@@ -28,20 +28,31 @@ export default function RunDetail() {
   const briefing = useApi<Briefing>(`/api/runs/${runId}/briefing`);
   const project = useApi<Project>(run.data?.request.project_id ? `/api/projects/${run.data.request.project_id}` : null);
   const [report, setReport] = useState<string>();
+  const [doing, setDoing] = useState(""); // which export button is working
   const action = useAction();
+  const act = (what: string, task: () => Promise<void>, success?: string) => {
+    setDoing(what);
+    action.run(task, success);
+  };
   const name = useNames();
 
   return (
     <Page
       title={run.data ? `${run.data.request.journey_snapshot?.name ?? words(run.data.request.journey)} on ${run.data.request.version}` : "Run"}
       intro={runId}
+      back={{ to: "/runs", label: "Runs and reports" }}
       actions={
         run.data && (
           <>
             {canWrite && isActive(run.data.status) && !run.data.cancel_requested && (
-              <button className="button" disabled={action.busy} onClick={() => action.run(async () => (await post(`/api/runs/${runId}/cancel`), run.reload()))}>
-                Cancel run
-              </button>
+              <Confirm
+                label="Cancel run"
+                question="Stop this run after the current action?"
+                yes="Yes, cancel run"
+                no="Keep running"
+                busy={action.busy}
+                onYes={() => action.run(async () => (await post(`/api/runs/${runId}/cancel`), run.reload()), "Cancelling the run")}
+              />
             )}
             <Link className="button" to={`/runs/${runId}/replay`}>
               Replay
@@ -229,18 +240,18 @@ export default function RunDetail() {
                   </Load>
                   <Card title="Report and export">
                     <div className="row">
-                      <button className="button" disabled={action.busy} onClick={() => action.run(async () => setReport(report ? undefined : await getText(`/api/runs/${runId}/report`)))}>
+                      <Busy busy={action.busy && doing === "view"} disabled={action.busy} aria-expanded={!!report} onClick={() => act("view", async () => setReport(report ? undefined : await getText(`/api/runs/${runId}/report`)))}>
                         {report ? "Hide report" : "View report"}
-                      </button>
-                      <button className="button" disabled={action.busy} onClick={() => action.run(() => download(`/api/runs/${runId}/report`, `report-${runId}.md`))}>
+                      </Busy>
+                      <Busy busy={action.busy && doing === "md"} disabled={action.busy} onClick={() => act("md", () => download(`/api/runs/${runId}/report`, `report-${runId}.md`), "Markdown report downloaded")}>
                         Download Markdown
-                      </button>
-                      <button className="button" disabled={action.busy} onClick={() => action.run(() => download(`/api/runs/${runId}/report.pdf`, `report-${runId}.pdf`))}>
+                      </Busy>
+                      <Busy busy={action.busy && doing === "pdf"} disabled={action.busy} onClick={() => act("pdf", () => download(`/api/runs/${runId}/report.pdf`, `report-${runId}.pdf`), "PDF report downloaded")}>
                         Download PDF
-                      </button>
-                      <button className="button" disabled={action.busy} onClick={() => action.run(() => download(`/api/runs/${runId}/findings.csv`, `findings-${runId}.csv`))}>
+                      </Busy>
+                      <Busy busy={action.busy && doing === "csv"} disabled={action.busy} onClick={() => act("csv", () => download(`/api/runs/${runId}/findings.csv`, `findings-${runId}.csv`), "CSV downloaded")}>
                         Download CSV
-                      </button>
+                      </Busy>
                     </div>
                     <p className="muted small">Reports include current review decisions. Exports are recorded in the activity log.</p>
                     {report && <pre className="report">{report}</pre>}
@@ -282,9 +293,9 @@ function JiraExport({ runId }: { runId: string }) {
                     </label>
                   ))}
                 </fieldset>
-                <button className="button" disabled={busy || !picked.length} onClick={() => run(async () => setResult(await post(`/api/runs/${runId}/jira`, { finding_ids: picked })))}>
-                  Create {picked.length} Jira issue(s) in {jira.data?.project_key}
-                </button>
+                <Busy busy={busy} disabled={!picked.length} onClick={() => run(async () => setResult(await post(`/api/runs/${runId}/jira`, { finding_ids: picked })))}>
+                  Create {picked.length} Jira {picked.length === 1 ? "issue" : "issues"} in {jira.data?.project_key}
+                </Busy>
                 <ErrorNote message={error} />
                 {result && (
                   <ul className="list" role="status">

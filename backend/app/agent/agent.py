@@ -20,7 +20,7 @@ from playwright.async_api import Browser, Page
 
 from ..behaviour.observations import page_of
 from . import a11y
-from .actions import validate
+from .actions import NEEDS_TARGET, validate
 from .network import Recorder
 from .observer import observe
 
@@ -268,6 +268,15 @@ async def run_persona(browser: Browser, persona: dict, journey: dict, decider, b
                 if false_finish >= MAX_FALSE_FINISHES:
                     run.update(outcome="blocked", reason="persona believed it had finished, but the goal was not achieved")
                     break
+                continue
+
+            # a slow page can move on while the model is deciding: the choice was for a screen that is gone,
+            # so pressing it would report our own delay as a broken control
+            if action["action"] in NEEDS_TARGET and page.url != state["url"]:
+                ev["result"] = "stale: the page changed while the participant was deciding"
+                await record(ev)
+                history.append({"action": action["action"], "target_name": ev["target_name"],
+                                "result": "skipped: the page had already changed"})
                 continue
 
             ev["t_start"] = _now_ms()

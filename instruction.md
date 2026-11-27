@@ -78,6 +78,12 @@ It creates owner, member and viewer accounts (password printed once), projects, 
 five runs, reviews, tester knowledge and a cluster review. It runs only once per store; see the top of the script to
 start again.
 
+`python seed_month.py` (same flags) adds a separate workspace, "Brightcart Retail - UX QA", that looks like a
+team used the product for the last 30 days: four accounts (owner, two members, viewer; one password, printed at the
+end), four projects, about 15 runs spread over 20 working days, v1 to v2 fix verification, reviews and weekly
+hand-offs. It runs the app under a simulated clock, so no other server may use the same store while it runs. It only
+adds data and refuses to run twice. Mock decisions take 20 to 40 minutes.
+
 ## Set up Supabase
 1. Create a project; open the SQL editor; run `backend/supabase/schema.sql`, then
    `backend/supabase/migrations/002_behavioural_intelligence.sql`, `003_records.sql` and `004_accounts_and_cancel.sql`.
@@ -105,6 +111,10 @@ See [STATUS.md](STATUS.md).
 
 ## Working rules
 - Record every decision in `decision.md`; keep `STATUS.md` current.
+- UI changes follow the project skills in `.claude/skills/`: `frontend-design` (visual direction) and
+  `web-design-guidelines` (interaction, accessibility and copy rules; run `/web-design-guidelines frontend/src` to
+  review). They are part of the repo, so nothing needs installing. Design tokens are at the top of
+  `frontend/src/styles.css`. Keep the button labels the browser test relies on.
 - All LLM calls go through `app/llm`. All persistence goes through the `Store` interface.
 - Only accepted observations may reach a prompt or change a twin. Versions are never edited.
 - Never commit `.env` or keys. Never set `ALLOW_PRIVATE_TARGETS=1` on a public server.

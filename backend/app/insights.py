@@ -131,6 +131,7 @@ async def dashboard(store: Store, workspace_id: str = "default", project_id: str
         "highlights": twins["highlights"] if twins else [],
         "recent_runs": [{"run_id": r["id"], "status": r["status"], "created_at": r["created_at"],
                          "journey": r["request"]["journey"], "version": r["request"]["version"],
+                         "journey_name": (r["request"].get("journey_snapshot") or {}).get("name"),
                          "decider": r["request"]["decider"], "project_id": r["request"].get("project_id"),
                          "project_name": names.get(r["request"].get("project_id")),
                          "outcomes": _count(OUTCOMES, (s["outcome"] for s in r["summary"])),

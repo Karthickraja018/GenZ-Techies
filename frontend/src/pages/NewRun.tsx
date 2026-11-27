@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { post } from "../api";
 import { useAction, useApi } from "../hooks";
 import type { Application, JourneyDef, Persona, Preflight, Project, Status, Twin } from "../types";
-import { Badge, Card, ErrorNote, Field, Load, Page, Tag } from "../ui";
+import { Badge, Busy, Card, ErrorNote, Field, Load, Page, Tag } from "../ui";
 
 export default function NewRun() {
   const [params] = useSearchParams();
@@ -61,7 +61,7 @@ export default function NewRun() {
       };
       const created = await post<{ run_id: string }>("/api/runs", body);
       navigate(`/runs/${created.run_id}`);
-    });
+    }, "Run queued. This page follows its progress.");
   };
 
   return (
@@ -146,14 +146,13 @@ export default function NewRun() {
                     )}
                     {app && env && journey && (
                       <div className="row">
-                        <button
+                        <Busy
                           type="button"
-                          className="button"
-                          disabled={check.busy}
+                          busy={check.busy}
                           onClick={() => check.run(async () => setPreflight(await post<Preflight>(`/api/applications/${app.id}/environments/${env.id}/check?path=${encodeURIComponent(journey.start_path)}`)))}
                         >
                           Check the start page
-                        </button>
+                        </Busy>
                         {preflight && (
                           <span role="status">
                             <Badge value={preflight.ok ? "done" : "failed"} label={preflight.ok ? `reachable (${preflight.ms} ms)` : "not reachable"} /> {preflight.reason}
@@ -219,9 +218,22 @@ export default function NewRun() {
                 </Card>
               </div>
               <ErrorNote message={error} />
-              <button className="button primary" disabled={busy || !journey || chosen.length < 1 || chosen.length > 8}>
-                {busy ? "Checking and queueing..." : "Start run"}
-              </button>
+              <div className="submit-bar">
+                <Busy className="button primary" busy={busy} disabled={!journey || chosen.length < 1 || chosen.length > 8}>
+                  Start run
+                </Busy>
+                <span className="muted small" aria-live="polite">
+                  {busy
+                    ? "Checking the target and queueing the run…"
+                    : !journey
+                      ? "Choose a journey to start."
+                      : chosen.length < 1
+                        ? "Choose at least 1 participant."
+                        : chosen.length > 8
+                          ? "Choose 8 participants or fewer."
+                          : `${chosen.length} participants on ${journey.name}.`}
+                </span>
+              </div>
             </form>
           </>
         )}

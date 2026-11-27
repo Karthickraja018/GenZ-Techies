@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { activity, load, remembered } from "./api";
+import { notify } from "./feedback";
 import type { Persona, Twin } from "./types";
 
 export interface Loaded<T> {
@@ -53,19 +54,30 @@ export function useApi<T>(path: string | null, pollWhile?: (data: T | undefined)
   };
 }
 
-/** Run a write action, exposing busy and error state for the form that triggered it. */
+/**
+ * Run a write action, exposing busy and error state for the form that triggered it. `success` is announced as a
+ * short confirmation when the action finishes; a failure stays as `error` next to the control.
+ */
 export function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const run = useCallback(async (action: () => Promise<void>) => {
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const run = useCallback(async (action: () => Promise<void>, success?: string) => {
     setBusy(true);
     setError(undefined);
     try {
       await action();
+      if (success) notify(success);
     } catch (e) {
-      setError((e as Error).message);
+      if (live.current) setError((e as Error).message);
     } finally {
-      setBusy(false);
+      if (live.current) setBusy(false);
     }
   }, []);
   return { busy, error, run, setError };

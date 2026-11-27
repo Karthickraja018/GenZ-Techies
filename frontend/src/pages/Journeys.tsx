@@ -4,7 +4,7 @@ import { patch, post } from "../api";
 import { useAction, useApi } from "../hooks";
 import { useSession } from "../session";
 import type { Application, JourneyDef } from "../types";
-import { Card, Empty, ErrorNote, Field, Load, Page, Tag, when } from "../ui";
+import { Busy, Card, Empty, ErrorNote, Field, Load, Page, Tag, when } from "../ui";
 
 export function Journeys() {
   const { canWrite } = useSession();
@@ -63,6 +63,7 @@ export function JourneyDetail() {
   return (
     <Page
       title={journey.data?.name ?? "Journey"}
+      back={{ to: "/journeys", label: "Journeys" }}
       actions={
         canWrite &&
         journey.data && (
@@ -171,7 +172,11 @@ export function JourneyEditor() {
   const existing = useApi<JourneyDef>(journeyId ? `/api/journeys/${journeyId}` : null, undefined, true);
   const apps = useApi<Application[]>("/api/applications");
   return (
-    <Page title={journeyId ? "Edit journey" : "Create journey"} intro={journeyId ? "Saving adds a version; runs keep the version they used." : undefined}>
+    <Page
+      title={journeyId ? "Edit journey" : "Create journey"}
+      intro={journeyId ? "Saving adds a version; runs keep the version they used." : undefined}
+      back={journeyId ? { to: `/journeys/${journeyId}`, label: "Journey" } : { to: "/journeys", label: "Journeys" }}
+    >
       {journeyId ? (
         <Load from={existing}>{(j) => <JourneyForm apps={apps.data ?? []} journey={j} />}</Load>
       ) : (
@@ -281,9 +286,9 @@ function JourneyForm({ apps, journey, initialApp }: { apps: Application[]; journ
         </Field>
       )}
       <ErrorNote message={error} />
-      <button className="button primary" disabled={busy}>
+      <Busy className="button primary" busy={busy}>
         {journey ? `Save as version ${journey.version + 1}` : "Create journey"}
-      </button>
+      </Busy>
     </form>
   );
 }

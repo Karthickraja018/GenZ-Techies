@@ -4,7 +4,7 @@ import { patch, post } from "../api";
 import { useAction, useApi } from "../hooks";
 import { useSession } from "../session";
 import type { Application, Environment, JourneyDef, Preflight, Project } from "../types";
-import { Badge, Card, Empty, ErrorNote, Field, Load, Page, Table, Tag, when } from "../ui";
+import { Badge, Busy, Card, Empty, ErrorNote, Field, Load, Page, Table, Tag, when } from "../ui";
 
 type EnvDraft = Pick<Environment, "name" | "base_url">;
 
@@ -102,9 +102,9 @@ export function Applications() {
               </Field>
               <EnvironmentsEditor value={envs} onChange={setEnvs} />
               <ErrorNote message={error} />
-              <button className="button primary" disabled={busy}>
+              <Busy className="button primary" busy={busy}>
                 Register application
-              </button>
+              </Busy>
             </form>
           </Card>
         )}
@@ -125,6 +125,7 @@ export function ApplicationDetail() {
   return (
     <Page
       title={app.data?.name ?? "Application"}
+      back={{ to: "/applications", label: "Applications" }}
       actions={
         canWrite && (
           <>
@@ -188,9 +189,9 @@ export function ApplicationDetail() {
                     >
                       <EnvironmentsEditor value={envs} onChange={setEnvs} />
                       <div className="row">
-                        <button className="button primary" disabled={action.busy}>
+                        <Busy className="button primary" busy={action.busy}>
                           Save environments
-                        </button>
+                        </Busy>
                         <button type="button" className="button" onClick={() => setEnvs(null)}>
                           Cancel
                         </button>

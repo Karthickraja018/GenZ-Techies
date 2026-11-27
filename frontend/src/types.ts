@@ -52,6 +52,7 @@ export interface Run {
     personas: string[];
     project_id?: string | null;
     twins?: string[];
+    journey_snapshot?: { name: string };
     use_history?: boolean;
     twin_snapshots?: Record<
       string,
@@ -279,6 +280,7 @@ export interface Dashboard {
     status: RunStatus;
     created_at: number;
     journey: string;
+    journey_name?: string;
     version: string;
     decider: string;
     project_id: string | null;

@@ -8,6 +8,7 @@ import { Badge, Card, Empty, isActive, Load, Page, Screenshot, Table, Tag, words
 /** Our own failures look different from problems the participant met in the application. */
 function problem(s: Step): { tone: "tool" | "friction"; text: string } | undefined {
   if (s.action === "invalid_decision") return { tone: "tool", text: "Tool or LLM error" };
+  if (s.result?.startsWith("stale")) return { tone: "tool", text: "Page changed while deciding; nothing was pressed" };
   if (s.result?.startsWith("failed")) return { tone: "friction", text: "Action failed" };
   if (s.new_errors?.length) return { tone: "friction", text: "Error message appeared" };
   if (s.no_visible_change) return { tone: "friction", text: "No visible change" };
@@ -160,6 +161,7 @@ export default function Replay() {
   return (
     <Page
       title="Journey replay"
+      back={{ to: `/runs/${runId}`, label: "Run overview" }}
       intro="Recorded events and screenshots. Replaying never runs the browser or the LLM again."
       actions={
         <>

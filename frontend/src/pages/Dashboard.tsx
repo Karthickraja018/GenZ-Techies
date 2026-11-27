@@ -119,7 +119,7 @@ export default function Dashboard() {
                     <tr key={r.run_id}>
                       <td>
                         <Link to={`/runs/${r.run_id}`}>
-                          {words(r.journey)} {r.version}
+                          {r.journey_name ?? words(r.journey)} {r.version}
                         </Link>
                         <div className="muted small">{when(r.created_at)}</div>
                       </td>

@@ -4,7 +4,7 @@ import { patch, post } from "../api";
 import { useAction, useApi, useNames } from "../hooks";
 import { useSession } from "../session";
 import type { Cluster } from "../types";
-import { Badge, Card, Empty, ErrorNote, Load, Page, Tag, when, words } from "../ui";
+import { Badge, Busy, Card, Empty, ErrorNote, Load, Page, Tag, when, words } from "../ui";
 
 interface Aggregation {
   aggregation_version: string;
@@ -25,6 +25,7 @@ export default function Clusters() {
   return (
     <Page
       title="Common issues across participants"
+      back={{ to: `/runs/${runId}`, label: "Run overview" }}
       intro="Findings that point to one underlying problem, grouped. The original findings and their reviews are unchanged."
       actions={
         <>
@@ -32,9 +33,8 @@ export default function Clusters() {
             Individual findings
           </Link>
           {canWrite && (
-            <button
-              className="button"
-              disabled={rebuild.busy}
+            <Busy
+              busy={rebuild.busy}
               onClick={() => rebuild.run(async () => {
                 const r = await post<{ reused: boolean; clusters: number; llm_call_count: number }>(`/api/runs/${runId}/aggregate`);
                 setMessage(r.reused ? "Nothing changed since the last build, so the stored result was kept (no LLM call)." : `Rebuilt ${r.clusters} groups with ${r.llm_call_count} LLM call(s).`);
@@ -42,7 +42,7 @@ export default function Clusters() {
               })}
             >
               Rebuild
-            </button>
+            </Busy>
           )}
         </>
       }

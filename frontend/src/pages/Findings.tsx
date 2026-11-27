@@ -4,7 +4,7 @@ import { asset, patch, post } from "../api";
 import { useAction, useApi, useNames } from "../hooks";
 import { useSession } from "../session";
 import type { Finding, FindingsReport, KnowledgeEntry, Run, ReviewStatus } from "../types";
-import { Badge, Card, Empty, ErrorNote, Load, Page, Screenshot, Table, Tag, when } from "../ui";
+import { Badge, Busy, Card, Empty, ErrorNote, Load, Page, Screenshot, Table, Tag, when } from "../ui";
 
 const SOURCES = {
   rule: "Measured by a rule on recorded events",
@@ -40,6 +40,7 @@ export default function Findings() {
   return (
     <Page
       title="Findings and review"
+      back={{ to: `/runs/${runId}`, label: "Run overview" }}
       intro="Ordered by priority. Accept what is real, reject what is not."
       actions={
         <>
@@ -142,7 +143,7 @@ function Notes({ runId, finding, projectId }: { runId: string; finding: Extended
       </Load>
       {canWrite && (
         <div className="review">
-          <input aria-label={`Note on ${finding.id}`} placeholder="Add a note for other testers" maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} />
+          <input aria-label={`Note on ${finding.id}`} placeholder="Add a note for other testers…" maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} />
           <button className="button" disabled={busy || !text.trim()} onClick={() => run(async () => {
             await post(`/api/runs/${runId}/findings/${finding.id}/notes`, { content: text.trim() });
             setText("");
@@ -182,7 +183,9 @@ function FindingCard({ runId, projectId, finding: f, open, onChange }: {
   useEffect(() => setSaved(undefined), [f]);
   const status = saved ?? f.review_status;
 
+  const [pressed, setPressed] = useState<ReviewStatus>();
   const decide = (status: ReviewStatus) => {
+    setPressed(status);
     if (status === "rejected" && !comment.trim()) {
       setError("Say why you are rejecting it. The reason is kept with the finding.");
       return;
@@ -327,21 +330,21 @@ function FindingCard({ runId, projectId, finding: f, open, onChange }: {
       {canWrite && <div className="review">
         <input
           aria-label={`Review comment for ${f.id}`}
-          placeholder="Comment (required to reject)"
+          placeholder="Comment (required to reject)…"
           maxLength={1000}
           value={comment}
           onChange={(e) => setComment(e.target.value)}
         />
-        <button className="button" disabled={busy} onClick={() => decide("accepted")}>
+        <Busy busy={busy && pressed === "accepted"} disabled={busy} onClick={() => decide("accepted")}>
           Accept
-        </button>
-        <button className="button" disabled={busy} onClick={() => decide("rejected")}>
+        </Busy>
+        <Busy busy={busy && pressed === "rejected"} disabled={busy} onClick={() => decide("rejected")}>
           Reject
-        </button>
+        </Busy>
         {status !== "pending" && (
-          <button className="button" disabled={busy} onClick={() => decide("pending")}>
+          <Busy busy={busy && pressed === "pending"} disabled={busy} onClick={() => decide("pending")}>
             Reset to pending
-          </button>
+          </Busy>
         )}
       </div>}
       <ErrorNote message={error} />

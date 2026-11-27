@@ -4,7 +4,7 @@ import { patch, post } from "../api";
 import { useAction, useApi } from "../hooks";
 import { useSession } from "../session";
 import type { KnowledgeEntry } from "../types";
-import { Badge, Card, Empty, ErrorNote, Field, Load, Page, Table, Tag, when, words } from "../ui";
+import { Badge, Busy, Card, Empty, ErrorNote, Field, Load, Page, Table, Tag, when, words } from "../ui";
 
 const TYPES: [KnowledgeEntry["item_type"], string][] = [
   ["tester_note", "Tester note"],
@@ -106,9 +106,9 @@ export function NewItem({ projectId, onSaved }: { projectId: string; onSaved: ()
         </label>
       </div>
       <ErrorNote message={error} />
-      <button className="button primary" disabled={busy}>
+      <Busy className="button primary" busy={busy}>
         Save
-      </button>
+      </Busy>
     </form>
   );
 }
@@ -440,9 +440,9 @@ export function KnowledgeItem() {
                         <input required maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
                       </Field>
                       <ErrorNote message={error} />
-                      <button className="button primary" disabled={busy}>
+                      <Busy className="button primary" busy={busy}>
                         Save change
-                      </button>
+                      </Busy>
                     </form>
                   </Card>
                 )}

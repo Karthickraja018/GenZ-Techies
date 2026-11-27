@@ -19,6 +19,7 @@ export default function TwinDetail() {
   return (
     <Page
       title={twin.data?.profile.name ?? "Digital twin"}
+      back={{ to: "/twins", label: "Digital twins" }}
       intro={twin.data && `${twin.data.id}, version ${twin.data.current_version}, ${twin.data.source}`}
       actions={
         <>

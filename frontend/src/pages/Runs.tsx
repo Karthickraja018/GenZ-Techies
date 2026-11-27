@@ -11,7 +11,7 @@ export function RunTable({ runs }: { runs: RunListItem[] }) {
         <tr key={r.run_id}>
           <td>
             <Link to={`/runs/${r.run_id}`}>
-              {words(r.request.journey)} {r.request.version}
+              {r.request.journey_snapshot?.name ?? words(r.request.journey)} {r.request.version}
             </Link>
             <div className="muted small">{when(r.created_at)}</div>
           </td>

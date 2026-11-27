@@ -1,11 +1,14 @@
-import { cloneElement, useEffect, useId, type ReactElement, type ReactNode } from "react";
+import { cloneElement, useEffect, useId, useRef, useState, type ComponentProps, type ReactElement, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { Loaded } from "./hooks";
+import { Icon } from "./icons";
 
-export function Page({ title, intro, actions, children }: {
+export function Page({ title, intro, actions, back, children }: {
   title: string;
   intro?: ReactNode;
   actions?: ReactNode;
+  /** The screen one level up, so no screen is a dead end. */
+  back?: { to: string; label: string };
   children: ReactNode;
 }) {
   useEffect(() => {
@@ -15,6 +18,12 @@ export function Page({ title, intro, actions, children }: {
     <>
       <header className="page-head">
         <div>
+          {back && (
+            <Link className="back" to={back.to}>
+              <Icon name="back" size={16} />
+              {back.label}
+            </Link>
+          )}
           <h1>{title}</h1>
           {intro && <p className="muted">{intro}</p>}
         </div>
@@ -48,28 +57,98 @@ export const ErrorNote = ({ message }: { message?: string }) =>
 
 export const Empty = ({ children }: { children: ReactNode }) => <p className="empty">{children}</p>;
 
-/** Loading, error and success states for one request. */
-export function Load<T>({ from, children }: { from: Loaded<T>; children: (data: T) => ReactNode }) {
+/**
+ * Loading, error and success states for one request. The placeholder appears only after 150 ms (CSS), so fast
+ * answers do not flash; its text is in the page at once for screen readers and tests.
+ */
+export function Load<T>({ from, children, rows = 3 }: { from: Loaded<T>; children: (data: T) => ReactNode; rows?: number }) {
+  const [retrying, setRetrying] = useState(false);
+  useEffect(() => {
+    if (!from.loading) setRetrying(false);
+  }, [from.loading, from.error]);
+  const retry = () => {
+    setRetrying(true);
+    from.reload();
+  };
   return (
     <>
       {from.error && (
-        <div className="note error" role="alert">
-          {from.error}{" "}
-          <button className="link" onClick={from.reload}>
+        <div className={`note ${from.data === undefined ? "error" : "warn"} load-error`} role="alert">
+          <span className="grow">
+            {from.data !== undefined && <span className="note-head">Showing the last loaded data.</span>}
+            {from.error}
+          </span>
+          <button className="button" type="button" onClick={retry} aria-busy={retrying || undefined}>
+            {!retrying && <Icon name="retry" size={16} />}
             Try again
           </button>
         </div>
       )}
       {from.loading && (
         <div className="loading" role="status">
-          <span className="muted small">Loading...</span>
-          <span className="skeleton" aria-hidden="true" />
-          <span className="skeleton" aria-hidden="true" />
-          <span className="skeleton short" aria-hidden="true" />
+          <span className="muted small loading-label">
+            <span className="spinner" aria-hidden="true" />
+            Loading…
+          </span>
+          {Array.from({ length: rows }, (_, i) => (
+            <span key={i} className={`skeleton${i === rows - 1 && rows > 1 ? " short" : ""}`} aria-hidden="true" />
+          ))}
         </div>
       )}
       {from.data !== undefined && children(from.data)}
     </>
+  );
+}
+
+/** A button that shows a spinner while its action runs and keeps its label, so its name never changes. */
+export function Busy({ busy, className = "button", disabled, children, ...rest }: ComponentProps<"button"> & { busy?: boolean }) {
+  return (
+    <button className={className} disabled={disabled || busy} aria-busy={busy || undefined} {...rest}>
+      {children}
+    </button>
+  );
+}
+
+/**
+ * An action that cannot be undone asks once, inline: the first press shows the question with a confirm and a
+ * keep button, and focus moves to the confirm button. Escape or "keep" closes it.
+ */
+export function Confirm({ label, question, yes, no = "Keep it", busy, onYes, className = "button" }: {
+  label: string;
+  question: string;
+  yes: string;
+  no?: string;
+  busy?: boolean;
+  onYes: () => void;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const yesRef = useRef<HTMLButtonElement>(null);
+  const openerRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (open) yesRef.current?.focus();
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    requestAnimationFrame(() => openerRef.current?.focus());
+  };
+  if (!open) {
+    return (
+      <button ref={openerRef} type="button" className={className} disabled={busy} onClick={() => setOpen(true)}>
+        {label}
+      </button>
+    );
+  }
+  return (
+    <span className="confirm" role="group" aria-label={question} onKeyDown={(e) => e.key === "Escape" && close()}>
+      <span>{question}</span>
+      <Busy ref={yesRef} type="button" className="button danger solid" busy={busy} onClick={onYes}>
+        {yes}
+      </Busy>
+      <button type="button" className="button" onClick={close}>
+        {no}
+      </button>
+    </span>
   );
 }
 
@@ -183,17 +262,12 @@ export function Field({ label, hint, children }: {
 }
 
 export function Screenshot({ src, alt }: { src?: string; alt: string }) {
-  if (!src) return <div className="shot missing">Screenshot not available</div>;
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  if (!src || failed) return <div className="shot missing">Screenshot not available{failed && ". The link may have expired: reload the page."}</div>;
   return (
     <a href={src} target="_blank" rel="noreferrer" className="shot">
-      <img
-        src={src}
-        alt={alt}
-        loading="lazy"
-        onError={(e) => {
-          e.currentTarget.replaceWith(Object.assign(document.createElement("span"), { textContent: "Screenshot not available" }));
-        }}
-      />
+      <img src={src} alt={alt} loading="lazy" decoding="async" width={1100} height={750} onError={() => setFailed(true)} />
     </a>
   );
 }

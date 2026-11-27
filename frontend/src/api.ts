@@ -72,9 +72,16 @@ function describe(status: number, body: unknown): string {
       .join("; ");
   }
   if (typeof detail === "string") return detail;
-  if (status === 403) return "You do not have permission to do this.";
-  return `Request failed (HTTP ${status}).`;
+  if (status === 401) return "Your session has ended. Sign in again.";
+  if (status === 403) return "You do not have permission to do this. Ask a workspace owner for a different role.";
+  if (status === 404) return "This item was not found. It may have been removed, or it belongs to another workspace.";
+  if (status === 429) return "Too many requests at once. Wait a few seconds and try again.";
+  if (status >= 500) return `The server had a problem (HTTP ${status}). Try again in a moment; if it keeps happening, check the server log.`;
+  return `The request failed (HTTP ${status}).`;
 }
+
+/** A free-plan server can take about a minute to wake up; after this the request is given up. */
+const TIMEOUT_MS = 90_000;
 
 async function send(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
@@ -85,9 +92,14 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
   let response: Response;
   count(1);
   try {
-    response = await fetch(API_BASE + path, { ...init, headers });
-  } catch {
-    throw new ApiError(0, "Cannot reach the backend. Check that it is running (a sleeping server takes a minute).");
+    response = await fetch(API_BASE + path, { ...init, headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  } catch (e) {
+    if ((e as Error).name === "TimeoutError") {
+      throw new ApiError(0, "The server took too long to answer. It may be starting up: try again in a minute.");
+    }
+    throw new ApiError(0, navigator.onLine
+      ? "Cannot reach the server. Check that it is running; a sleeping free-plan server takes about a minute to wake."
+      : "You are offline. Reconnect and try again.");
   } finally {
     count(-1);
   }

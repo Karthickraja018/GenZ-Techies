@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link, NavLink, Route, Routes, useLocation } from "react-router";
 import Analytics from "./pages/Analytics";
 import { ApplicationDetail, Applications } from "./pages/Applications";
@@ -19,27 +20,38 @@ import TwinDetail from "./pages/TwinDetail";
 import { EditTwin, NewTwin } from "./pages/TwinForm";
 import Twins from "./pages/Twins";
 import WorkspaceFindings from "./pages/WorkspaceFindings";
+import { ErrorBoundary, OfflineNote, Toaster } from "./feedback";
 import { useBusy } from "./hooks";
+import { Icon, Mark } from "./icons";
 import { useSession } from "./session";
 import { Empty, Page } from "./ui";
 
-const NAV: [string, [to: string, label: string][]][] = [
-  ["Overview", [["/", "Dashboard"], ["/projects", "Projects"], ["/applications", "Applications"], ["/journeys", "Journeys"]]],
-  ["Testing", [["/runs/new", "New test run"], ["/runs", "Runs and reports"], ["/findings", "All findings"]]],
-  ["Intelligence", [["/twins", "Digital twins"]]],
-  ["Analytics", [["/analytics", "Analytics and heatmap"], ["/compare", "Compare runs"]]],
-  ["System", [["/settings", "Settings"], ["/audit", "Activity log"]]],
+const NAV: [string, [to: string, label: string, icon: string][]][] = [
+  ["Overview", [["/", "Dashboard", "dashboard"], ["/projects", "Projects", "projects"], ["/applications", "Applications", "applications"], ["/journeys", "Journeys", "journeys"]]],
+  ["Testing", [["/runs/new", "New test run", "play"], ["/runs", "Runs and reports", "runs"], ["/findings", "All findings", "findings"]]],
+  ["Intelligence", [["/twins", "Digital twins", "twins"]]],
+  ["Analytics", [["/analytics", "Analytics and heatmap", "analytics"], ["/compare", "Compare runs", "compare"]]],
+  ["System", [["/settings", "Settings", "settings"], ["/audit", "Activity log", "activity"]]],
 ];
 
 export default function App() {
   const { pathname } = useLocation();
   const { me, checking, switchTo, signOut } = useSession();
   const busy = useBusy();
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [pathname]); // phones: the menu closes once a screen is chosen
+
   if (checking) {
     return (
-      <p className="muted" role="status" style={{ padding: 24 }}>
-        Loading...
-      </p>
+      <div className="splash" role="status">
+        <div>
+          <Mark size={40} />
+          <span className="loading-label">
+            <span className="spinner" aria-hidden="true" />
+            Loading…
+          </span>
+        </div>
+      </div>
     );
   }
   if (!me) return <Auth />;
@@ -49,41 +61,59 @@ export default function App() {
       <a className="skip" href="#main">
         Skip to content
       </a>
-      <nav className="side" aria-label="Main">
-        <Link to="/" className="brand">
-          PersonaPilot
-        </Link>
-        <div className="nav-group account">
-          <label className="nav-title" htmlFor="workspace-switch">
-            Workspace
-          </label>
-          <select id="workspace-switch" value={me.workspace_id} onChange={(e) => switchTo(e.target.value)}>
-            {me.workspaces.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name} ({w.role})
-              </option>
-            ))}
-          </select>
-          <span className="small">
-            {me.user.name}{" "}
-            <button className="link on-dark" onClick={signOut}>
-              Sign out
-            </button>
-          </span>
+      <nav className="side" aria-label="Main" data-open={menuOpen}>
+        <div className="side-top">
+          <Link to="/" className="brand">
+            <Mark />
+            PersonaPilot
+          </Link>
+          <button
+            type="button"
+            className="button menu-toggle"
+            aria-expanded={menuOpen}
+            aria-controls="nav-body"
+            onClick={() => setMenuOpen((o) => !o)}
+          >
+            <Icon name={menuOpen ? "close" : "menu"} />
+            Menu
+          </button>
         </div>
-        {NAV.map(([group, links]) => (
-          <div key={group} className="nav-group">
-            <span className="nav-title">{group}</span>
-            {links.map(([to, label]) => (
-              <NavLink key={to} to={to} end={to === "/" || to === "/runs"}>
-                {label}
-              </NavLink>
-            ))}
+        <div className="side-body" id="nav-body">
+          <div className="nav-group account">
+            <label className="nav-title" htmlFor="workspace-switch">
+              Workspace
+            </label>
+            <select id="workspace-switch" value={me.workspace_id} onChange={(e) => switchTo(e.target.value)}>
+              {me.workspaces.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name} ({w.role})
+                </option>
+              ))}
+            </select>
+            <span className="small account-user">
+              <span title={me.user.email}>{me.user.name}</span>
+              <button className="link on-dark" onClick={signOut}>
+                Sign out
+              </button>
+            </span>
           </div>
-        ))}
+          {NAV.map(([group, links]) => (
+            <div key={group} className="nav-group">
+              <span className="nav-title">{group}</span>
+              {links.map(([to, label, icon]) => (
+                <NavLink key={to} to={to} end={to === "/" || to === "/runs"}>
+                  <Icon name={icon} />
+                  {label}
+                </NavLink>
+              ))}
+            </div>
+          ))}
+        </div>
       </nav>
-      {/* keyed by path so form state never carries over between records */}
+      {/* keyed by path so form state never carries over between records, and a crash resets on navigation */}
       <main id="main" key={pathname}>
+        <OfflineNote />
+        <ErrorBoundary>
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/projects" element={<Projects />} />
@@ -113,15 +143,17 @@ export default function App() {
           <Route
             path="*"
             element={
-              <Page title="Page not found">
+              <Page title="Page not found" intro="The address may be mistyped, or the item was removed.">
                 <Empty>
-                  <Link to="/">Go to the dashboard</Link>
+                  <Link to="/">Go to the dashboard</Link> or choose a screen from the menu.
                 </Empty>
               </Page>
             }
           />
         </Routes>
+        </ErrorBoundary>
       </main>
+      <Toaster />
     </div>
   );
 }

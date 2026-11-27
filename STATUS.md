@@ -22,6 +22,7 @@ Supabase migrations 003 and 004 on the real project, a real Jira site, and any d
 | 5 Cross-persona aggregation | Done | `test_platform`: grouping, frequency, minority floor, idempotence, review |
 | 6 Applications, custom journeys, cancellation | Done | `test_platform`, `test_frontend_e2e`: URL safety, preflight, journey versions, cancel queued and running |
 | 7 Accounts, workspaces, roles | Done | `test_platform`, `test_frontend_e2e`: isolation, invitations, viewer cannot write |
+| 8 UI and UX polish | Done | `test_frontend_e2e` (2 passes on 2026-11-28): design tokens and self-hosted Atkinson Hyperlegible fonts, icon navigation with a phone menu, loading delays, busy buttons, toasts, inline confirmation for cancel run and remove member, error boundary, offline and expired-session notices, back links; axe light and dark, 390 px |
 | Real-LLM demo, Supabase, deployment | Not started | Needs keys, the migrations and hosting |
 
 ## Tests
@@ -40,6 +41,7 @@ bottom of this file.
 | Jira export against a real Jira site | Only against a simulated API |
 | Twin generation with a real model | Only with a fake LLM |
 | Render and Vercel deployments | Not done |
+| New UI in Safari, Firefox and on real phones | Checked only in Chromium (desktop and 390 px emulation) |
 | Performance on Render (512 MB, 0.1 CPU) | Not measured; keyboard walks and the 1.2 s feedback window lengthen runs |
 
 ## Risks

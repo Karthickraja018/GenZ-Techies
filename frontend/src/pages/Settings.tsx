@@ -3,7 +3,7 @@ import { API_BASE, asset, patch, post, put, remove } from "../api";
 import { useAction, useApi } from "../hooks";
 import { useSession } from "../session";
 import type { Status } from "../types";
-import { Badge, Card, ErrorNote, Field, Load, Page, Table, when } from "../ui";
+import { Badge, Busy, Card, Confirm, ErrorNote, Field, Load, Page, Table, when } from "../ui";
 
 interface Workspace {
   id: string;
@@ -70,9 +70,9 @@ function Profile() {
           <input type="password" minLength={8} autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
         </Field>
         <ErrorNote message={error} />
-        <button className="button primary" disabled={busy}>
+        <Busy className="button primary" busy={busy}>
           Save profile
-        </button>
+        </Busy>
         {saved && (
           <p className="note ok" role="status">
             {saved}
@@ -116,7 +116,7 @@ function WorkspaceCard() {
                   });
                 }}
               >
-                <input aria-label="New workspace name" placeholder="Rename workspace" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+                <input aria-label="New workspace name" placeholder="Rename workspace…" autoComplete="off" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
                 <button className="button" disabled={!name.trim() || action.busy}>
                   Rename
                 </button>
@@ -148,15 +148,18 @@ function WorkspaceCard() {
                   </td>
                   <td>
                     {isOwner && m.user_id !== me?.user.id && (
-                      <button
-                        className="link"
-                        onClick={() => action.run(async () => {
+                      <Confirm
+                        className="link danger"
+                        label="Remove"
+                        question={`Remove ${m.name} from this workspace?`}
+                        yes="Yes, remove"
+                        no="Keep"
+                        busy={action.busy}
+                        onYes={() => action.run(async () => {
                           await remove(`/api/workspaces/current/members/${m.user_id}`);
                           await reload();
-                        })}
-                      >
-                        Remove
-                      </button>
+                        }, `${m.name} was removed`)}
+                      />
                     )}
                   </td>
                 </tr>
@@ -172,16 +175,15 @@ function WorkspaceCard() {
                       <option value="viewer">viewer (read only)</option>
                       <option value="owner">owner (also settings)</option>
                   </select>
-                  <button
-                    className="button"
-                    disabled={action.busy}
+                  <Busy
+                    busy={action.busy}
                     onClick={() => action.run(async () => {
                       setCode((await post<{ code: string }>("/api/workspaces/current/invites", { role })).code);
                       ws.reload();
                     })}
                   >
                     Create invitation code
-                  </button>
+                  </Busy>
                 </div>
                 {code && (
                   <p className="note ok" role="status">
@@ -189,7 +191,11 @@ function WorkspaceCard() {
                     <code>{code}</code>
                   </p>
                 )}
-                {w.invites.length > 0 && <p className="muted small">{w.invites.length} unused invitation(s).</p>}
+                {w.invites.length > 0 && (
+                  <p className="muted small">
+                    {w.invites.length} unused {w.invites.length === 1 ? "invitation" : "invitations"}.
+                  </p>
+                )}
               </>
             )}
           </>
@@ -206,7 +212,7 @@ function WorkspaceCard() {
           });
         }}
       >
-        <input aria-label="Invitation code to join a workspace" placeholder="Invitation code" value={join} onChange={(e) => setJoin(e.target.value)} />
+        <input aria-label="Invitation code to join a workspace" placeholder="Invitation code…" autoComplete="off" spellCheck={false} value={join} onChange={(e) => setJoin(e.target.value)} />
         <button className="button" disabled={!join.trim() || action.busy}>
           Join
         </button>
@@ -218,7 +224,7 @@ function WorkspaceCard() {
           action.run(async () => switchTo((await post<{ id: string }>("/api/workspaces", { name: newWs })).id));
         }}
       >
-        <input aria-label="Name of a new workspace" placeholder="New workspace name" maxLength={80} value={newWs} onChange={(e) => setNewWs(e.target.value)} />
+        <input aria-label="Name of a new workspace" placeholder="New workspace name…" autoComplete="off" maxLength={80} value={newWs} onChange={(e) => setNewWs(e.target.value)} />
         <button className="button" disabled={!newWs.trim() || action.busy}>
           Create workspace
         </button>
@@ -273,7 +279,7 @@ function JiraCard() {
                   <input type="url" required value={form.base_url || j.base_url || ""} onChange={set("base_url")} />
                 </Field>
                 <Field label="Account email">
-                  <input type="email" required value={form.email || j.email || ""} onChange={set("email")} />
+                  <input type="email" required spellCheck={false} value={form.email || j.email || ""} onChange={set("email")} />
                 </Field>
                 <Field label="Project key">
                   <input required pattern="[A-Z][A-Z0-9_]{1,19}" value={form.project_key || j.project_key || ""} onChange={set("project_key")} />
@@ -285,9 +291,9 @@ function JiraCard() {
                   <input type="password" autoComplete="off" required={!j.configured} value={form.api_token} onChange={set("api_token")} />
                 </Field>
                 <ErrorNote message={error} />
-                <button className="button primary" disabled={busy}>
+                <Busy className="button primary" busy={busy}>
                   Save Jira settings
-                </button>
+                </Busy>
                 {saved && (
                   <p className="note ok" role="status">
                     Saved.

@@ -92,7 +92,7 @@ def test_whole_product(site):
             expect(page.get_by_role("heading", level=1, name=text)).to_be_visible()
 
         def settled():
-            expect(page.locator("main")).not_to_contain_text("Loading...")
+            expect(page.locator("main")).not_to_contain_text("Loading…")
 
         button = lambda name, where=None: (where or page).get_by_role("button", name=name, exact=True)
 
@@ -224,6 +224,7 @@ def test_whole_product(site):
         expect(briefing).to_contain_text("Re-test checkout tomorrow")
         expect(briefing).to_contain_text("known issue")
         button("Cancel run").click()
+        button("Yes, cancel run").click()  # cancelling cannot be undone, so the screen asks first
         expect(page.get_by_text(re.compile("^Cancelled"))).to_be_visible(timeout=120_000)
 
         # an external application with a custom journey

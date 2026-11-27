@@ -11,6 +11,8 @@ export interface Me {
 interface Session {
   me: Me | null;
   checking: boolean;
+  /** True when the server ended the session (expired or revoked), so the sign-in screen can say why. */
+  ended: boolean;
   canWrite: boolean;
   isOwner: boolean;
   signIn: (token: string) => Promise<void>;
@@ -24,6 +26,7 @@ const Ctx = createContext<Session | null>(null);
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [checking, setChecking] = useState(true);
+  const [ended, setEnded] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!stored.get("session")) {
@@ -43,24 +46,30 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    whenSignedOut(() => setMe(null));
+    whenSignedOut(() => {
+      setMe(null);
+      setEnded(true);
+    });
     refresh();
   }, [refresh]);
 
   const value: Session = {
     me,
     checking,
+    ended,
     canWrite: !!me && me.role !== "viewer",
     isOwner: me?.role === "owner",
     signIn: async (token) => {
       stored.set("session", token);
       stored.set("workspace", "");
+      setEnded(false);
       await refresh();
     },
     signOut: async () => {
       await post("/api/auth/logout").catch(() => undefined);
       stored.set("session", "");
       stored.set("workspace", "");
+      setEnded(false);
       setMe(null);
     },
     switchTo: (workspace) => {

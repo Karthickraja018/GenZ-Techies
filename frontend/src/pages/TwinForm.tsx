@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { patch, post } from "../api";
 import { useAction, useApi } from "../hooks";
 import type { Level, Twin, TwinProfile } from "../types";
-import { Card, ErrorNote, Field, Load, Page } from "../ui";
+import { Busy, Card, ErrorNote, Field, Load, Page } from "../ui";
 
 const BLANK: TwinProfile = {
   name: "",
@@ -141,9 +141,9 @@ function TwinForm({ initial, submit, askReason, onSave }: {
         </Field>
       )}
       <ErrorNote message={error} />
-      <button className="button primary" disabled={busy}>
-        {busy ? "Saving..." : submit}
-      </button>
+      <Busy className="button primary" busy={busy}>
+        {submit}
+      </Busy>
     </form>
   );
 }
@@ -167,9 +167,14 @@ function Generator({ onDraft }: { onDraft: (p: TwinProfile, model: string) => vo
           <textarea rows={3} minLength={10} maxLength={800} value={description} onChange={(e) => setDescription(e.target.value)} />
         </Field>
         <ErrorNote message={error} />
-        <button className="button" disabled={busy || description.trim().length < 10}>
-          {busy ? "Drafting..." : "Draft profile"}
-        </button>
+        <Busy busy={busy} disabled={description.trim().length < 10}>
+          Draft profile
+        </Busy>
+        {busy && (
+          <p className="muted small" role="status">
+            Drafting… the LLM usually answers within 20 seconds.
+          </p>
+        )}
       </form>
     </Card>
   );
@@ -191,6 +196,7 @@ export function NewTwin() {
   return (
     <Page
       title={from ? "Duplicate twin" : "Create twin"}
+      back={from ? { to: `/twins/${from}`, label: "Twin" } : { to: "/twins", label: "Digital twins" }}
       intro={from ? "The copy gets a new identity and starts with no history." : "Saved as version 1."}
     >
       {from ? (
@@ -217,6 +223,7 @@ export function EditTwin() {
   return (
     <Page
       title="Edit twin"
+      back={{ to: `/twins/${twinId}`, label: "Twin" }}
       intro="Saving adds a new version. Earlier versions and earlier runs do not change."
       actions={
         <Link className="button" to={`/twins/${twinId}`}>

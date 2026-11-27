@@ -4,7 +4,7 @@ import { patch, post } from "../api";
 import { useAction, useApi } from "../hooks";
 import { useSession } from "../session";
 import type { Project, RunListItem } from "../types";
-import { Card, Empty, ErrorNote, Field, isActive, Load, Page, Table, Tag, when } from "../ui";
+import { Busy, Card, Empty, ErrorNote, Field, isActive, Load, Page, Table, Tag, when } from "../ui";
 import { ProjectKnowledge } from "./Knowledge";
 import { RunTable } from "./Runs";
 
@@ -16,7 +16,7 @@ function ProjectForm({ initial, submit, onSave }: { initial: Draft; submit: stri
   const set = (key: keyof Draft) => (e: { target: { value: string } }) => setDraft({ ...draft, [key]: e.target.value });
   const save = (e: FormEvent) => {
     e.preventDefault();
-    run(() => onSave(draft));
+    run(() => onSave(draft), submit === "Create project" ? `Project “${draft.name.trim()}” created` : undefined);
   };
   return (
     <form onSubmit={save} className="form">
@@ -30,9 +30,9 @@ function ProjectForm({ initial, submit, onSave }: { initial: Draft; submit: stri
         <textarea maxLength={600} rows={3} value={draft.description} onChange={set("description")} />
       </Field>
       <ErrorNote message={error} />
-      <button className="button primary" disabled={busy || !draft.name.trim()}>
-        {busy ? "Saving..." : submit}
-      </button>
+      <Busy className="button primary" busy={busy} disabled={!draft.name.trim()}>
+        {submit}
+      </Busy>
     </form>
   );
 }
@@ -98,6 +98,7 @@ export function ProjectDetail() {
   return (
     <Page
       title={project.data?.name ?? "Project"}
+      back={{ to: "/projects", label: "Projects" }}
       intro={project.data?.client_label}
       actions={
         project.data && (
@@ -157,18 +158,17 @@ export function ProjectDetail() {
                     : "Hide this project from active lists. No runs or reports are deleted."}
                 </p>
                 <ErrorNote message={error} />
-                <button
-                  className="button"
-                  disabled={busy}
+                <Busy
+                  busy={busy}
                   onClick={() =>
                     run(async () => {
                       await patch(`/api/projects/${p.id}`, { archived: !p.archived });
                       project.reload();
-                    })
+                    }, p.archived ? "Project restored" : "Project archived")
                   }
                 >
                   {p.archived ? "Restore project" : "Archive project"}
-                </button>
+                </Busy>
               </Card>
             </div>
           </>
