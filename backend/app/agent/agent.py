@@ -14,6 +14,7 @@ from typing import Awaitable, Callable
 
 from playwright.async_api import Browser, Page
 
+from ..behaviour.observations import page_of
 from . import a11y
 from .actions import validate
 from .observer import observe
@@ -110,7 +111,8 @@ async def run_persona(browser: Browser, persona: dict, journey: dict, decider, b
             a11y_results[url] = [{"id": "scan-error", "impact": None, "help": str(e)[:120], "nodes": [], "node_count": 0}]
 
     try:
-        ctx = await browser.new_context(viewport={"width": 1100, "height": 750})  # isolated per persona
+        viewport = persona["browser"].get("viewport") or {"width": 1100, "height": 750}
+        ctx = await browser.new_context(viewport=viewport)  # isolated per persona
         if persona["browser"]["zoom"] != 1.0:
             await ctx.add_init_script(ZOOM_JS % persona["browser"]["zoom"])  # applies to every page load
         page = await ctx.new_page()
@@ -120,7 +122,7 @@ async def run_persona(browser: Browser, persona: dict, journey: dict, decider, b
         last_seen_url, look_again = None, False
         for step in range(1, persona["limits"]["max_steps"] + 1):
             if time.time() - started > _total_timeout_s():
-                run.update(outcome="abandoned", reason="total timeout")
+                run.update(outcome="error", reason="persona time limit exceeded (includes waiting for the LLM)")
                 break
             state = await observe(page)
             await scan(state["url"])
@@ -193,7 +195,7 @@ async def run_persona(browser: Browser, persona: dict, journey: dict, decider, b
             look_again = ev["no_visible_change"]
             ev["screenshot_after"], _ = await shot(f"step_{step:02d}_after")
             await record(ev)
-            history.append({"action": action["action"], "target_name": ev["target_name"],
+            history.append({"action": action["action"], "page": page_of(state["url"]), "target_name": ev["target_name"],
                             "result": "ok" if ev["result"] == "ok" else "failed", "reason": action["reason"],
                             "errors_after": ev["new_errors"], "no_visible_change": ev["no_visible_change"]})
             log.info("[%s] %02d %s %s -> %s", persona["id"], step, action["action"],

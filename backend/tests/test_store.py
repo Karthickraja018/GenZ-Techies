@@ -76,3 +76,28 @@ def test_wrong_settings_are_explained(monkeypatch, url, key, hint):
     monkeypatch.setenv("SUPABASE_KEY", key)
     with pytest.raises(RuntimeError, match=hint):
         make_store()
+
+
+def test_version_append_is_an_rpc_and_never_retried():
+    ok, seen = call(lambda r, n: httpx.Response(200, json=True), "add_twin_version", "t", 1, {"version": 2})
+    assert ok is True and seen[0].url.path == "/rest/v1/rpc/add_twin_version"
+    assert json.loads(seen[0].content) == {"p_twin_id": "t", "p_expected": 1, "p_version": {"version": 2}}
+    attempts = []
+    with pytest.raises(StoreError):
+        call(lambda r, n: attempts.append(n) or httpx.Response(503), "create_twin", {}, {})
+    assert attempts == [1]
+
+
+def test_observations_never_overwrite_reviews():
+    row = {"id": "o", "twin_id": "t", "run_id": "r", "observation_type": "retry", "validation_status": "pending",
+           "created_at": 1.0}
+    _, seen = call(lambda r, n: httpx.Response(201), "add_observations", [row])
+    assert "ignore-duplicates" in seen[0].headers["prefer"] and seen[0].url.params["on_conflict"] == "id"
+    _, seen = call(lambda r, n: httpx.Response(201), "add_observations", [])
+    assert seen == []
+
+
+def test_second_proposal_decision_is_refused():
+    result, _ = call(lambda r, n: httpx.Response(200, json=[]), "add_proposal_decision",
+                     {"id": "p", "twin_id": "t", "status": "approved"})
+    assert result is False

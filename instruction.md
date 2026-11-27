@@ -10,6 +10,10 @@ abilities, goals and behaviours run user journeys on a demo web app using browse
 LLM. Each step is recorded; usability and accessibility problems are found, explained and
 prioritized; a UX/QA reviewer accepts or rejects them.
 
+Direction since 2026-11-28: a **Behavioural Digital Twin testing platform**. Persistent twins accumulate
+human-validated behaviour history that informs later sessions. Twins are simulations, not models of real
+people. Design: [docs/BEHAVIOURAL_INTELLIGENCE.md](docs/BEHAVIOURAL_INTELLIGENCE.md).
+
 Hackathon project, 3 people.
 
 ### Mandatory for the demo
@@ -44,6 +48,8 @@ uvicorn app.main:app --port 8000     # no --reload on Windows; set PORT if you c
 python -m pytest -q tests
 python run_agent.py --journey buy --decider mock
 python run_agent.py --journey buy --decider llm
+python run_agent.py --journey buy --decider llm --twins first_time,low_vision,impatient
+python run_agent.py --journey buy --decider llm --twins first_time --no-history
 ```
 
 Start a run through the API:
@@ -53,7 +59,8 @@ Invoke-RestMethod -Method Post http://localhost:8000/api/runs -ContentType appli
 ```
 
 ## Set up Supabase
-1. Create a project; open the SQL editor; run `backend/supabase/schema.sql`.
+1. Create a project; open the SQL editor; run `backend/supabase/schema.sql`, then
+   `backend/supabase/migrations/002_behavioural_intelligence.sql`.
 2. `SUPABASE_URL` is the project URL, `https://<project-ref>.supabase.co`, **not** the
    `postgresql://` connection string.
 3. `SUPABASE_KEY` is the **secret** key (`sb_secret_...`) or legacy `service_role` key, **not** the
@@ -66,32 +73,14 @@ Invoke-RestMethod -Method Post http://localhost:8000/api/runs -ContentType appli
 4. Copy the generated `RUN_TOKEN`; it is needed to start runs and review findings.
 5. Check `/healthz` and `/api/status`, then run a mock run, then an LLM run.
 
-## Current state (update when it changes)
+## Current state and next tasks
 
-Date: 2026-11-28.
-
-| Area | State |
-|---|---|
-| LLM gateway, Gemini and Groq adapters, pacing, fallback | Built. Real `register` run (1 persona) passed on Gemini and on Groq alone. Longer runs and rate-limit behaviour not tried live |
-| Async runner, screenshot and success-check fixes, crash handling | Built, tested with the mock decider |
-| API, queue worker, local store | Built, tested |
-| Supabase store and schema | Built; request shapes tested. **Not run against a real project** |
-| Dockerfile, render.yaml | Written. **Image never built, not deployed** |
-| Frontend | Not started |
-| Persona generator, action batching, visual audit, patience model, decision cache | Not started |
-| Missing-label detector, merging repeated contrast findings, real Tab-key navigation | Not started |
-| `demo-shop/v2`, heatmap, Jira export | Not started |
-
-## Next tasks, in order
-1. Run a full 3-persona `buy` journey with the real LLM; check the limits in `backend/llm.yaml`.
-2. Run `schema.sql` in the Supabase project, set the secret key, and verify a run end to end.
-3. Deploy to Render; measure run time and watch memory.
-4. Action batching, patience model, visual audit, label detector, finding merge.
-5. Freeze the API, then build the frontend.
+See [STATUS.md](STATUS.md).
 
 ## Working rules
-- Record every decision in `decision.md`; keep this file's state and next tasks current.
+- Record every decision in `decision.md`; keep `STATUS.md` current.
 - All LLM calls go through `app/llm`. All persistence goes through the `Store` interface.
+- Only accepted observations may reach a prompt or change a twin. Versions are never edited.
 - Never commit `.env` or keys.
 - Run the tests before pushing.
 - Send only demo data to free LLM tiers.

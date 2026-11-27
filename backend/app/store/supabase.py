@@ -8,6 +8,7 @@ import time
 import httpx
 
 BUCKET = "screenshots"
+NOT_REPEATABLE = ("/rpc/claim_run", "/rpc/create_twin", "/rpc/add_twin_version")
 
 
 class StoreError(RuntimeError):
@@ -22,8 +23,8 @@ class SupabaseStore:
         self.retry_delay = retry_delay
 
     async def _request(self, method: str, path: str, *, headers=None, allow=(), **kwargs) -> httpx.Response:
-        """All calls here are safe to repeat (reads, upserts, idempotent updates), except claim_run."""
-        attempts = 1 if path.endswith("/rpc/claim_run") else 3
+        """All calls here are safe to repeat (reads, upserts, idempotent updates), except the NOT_REPEATABLE RPCs."""
+        attempts = 1 if path.endswith(NOT_REPEATABLE) else 3
         for attempt in range(1, attempts + 1):
             try:
                 resp = await self.client.request(method, self.url + path, headers={**self.headers, **(headers or {})},
@@ -113,6 +114,66 @@ class SupabaseStore:
     async def get_reviews(self, run_id):
         rows = await self._select("reviews", run_id=f"eq.{run_id}", select="finding_id,data")
         return {r["finding_id"]: r["data"] for r in rows}
+
+    # --- digital twins (supabase/migrations/002_behavioural_intelligence.sql) ---
+    async def _rpc(self, name: str, **args):
+        return (await self._request("POST", f"/rest/v1/rpc/{name}", json=args)).json()
+
+    async def create_twin(self, twin, version):
+        return await self._rpc("create_twin", p_twin=twin, p_version=version)
+
+    async def get_twin(self, twin_id):
+        rows = await self._select("digital_twins", id=f"eq.{twin_id}", select="data")
+        return rows[0]["data"] if rows else None
+
+    async def list_twins(self):
+        return [r["data"] for r in await self._select("digital_twins", select="data", order="created_at,id")]
+
+    async def add_twin_version(self, twin_id, expected_version, version):
+        return await self._rpc("add_twin_version", p_twin_id=twin_id, p_expected=expected_version, p_version=version)
+
+    async def get_twin_versions(self, twin_id):
+        rows = await self._select("twin_versions", twin_id=f"eq.{twin_id}", select="data", order="version")
+        return [r["data"] for r in rows]
+
+    async def add_observations(self, observations):
+        if not observations:
+            return
+        rows = [{"id": o["id"], "twin_id": o["twin_id"], "run_id": o["run_id"],
+                 "observation_type": o["observation_type"], "validation_status": o["validation_status"],
+                 "data": o, "created_at": o["created_at"]} for o in observations]
+        await self._request("POST", "/rest/v1/behaviour_observations", params={"on_conflict": "id"}, json=rows,
+                            headers={"Prefer": "resolution=ignore-duplicates,return=minimal"})
+
+    async def list_observations(self, twin_id):
+        rows = await self._select("behaviour_observations", twin_id=f"eq.{twin_id}", select="data",
+                                  order="created_at.desc,id", limit=1000)
+        return [r["data"] for r in rows]
+
+    async def update_observation(self, observation):
+        await self._patch("behaviour_observations",
+                          {"validation_status": observation["validation_status"], "data": observation},
+                          id=f"eq.{observation['id']}")
+
+    async def save_twin_metrics(self, row):
+        await self._upsert("twin_metrics", {"twin_id": row["twin_id"], "run_id": row["run_id"], "data": row,
+                                            "created_at": row["created_at"]}, "twin_id,run_id")
+
+    async def list_twin_metrics(self, twin_id):
+        rows = await self._select("twin_metrics", twin_id=f"eq.{twin_id}", select="data",
+                                  order="created_at.desc", limit=200)
+        return [r["data"] for r in rows]
+
+    async def add_proposal_decision(self, proposal):
+        resp = await self._request(
+            "POST", "/rest/v1/twin_proposals", params={"on_conflict": "id"},
+            json={"id": proposal["id"], "twin_id": proposal["twin_id"], "status": proposal["status"], "data": proposal},
+            headers={"Prefer": "resolution=ignore-duplicates,return=representation"})
+        return bool(resp.json())
+
+    async def list_proposal_decisions(self, twin_id):
+        rows = await self._select("twin_proposals", twin_id=f"eq.{twin_id}", select="data")
+        return [r["data"] for r in rows]
 
     async def close(self):
         await self.client.aclose()

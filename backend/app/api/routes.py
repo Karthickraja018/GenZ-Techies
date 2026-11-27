@@ -10,6 +10,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from .. import config, findings
+from ..runs import UnknownTwin, snapshot_twins
 from ..store import ACTIVE
 
 router = APIRouter()
@@ -22,6 +23,8 @@ class StartRun(BaseModel):
     journey: Literal["register", "buy"] = "buy"
     personas: list[str] = Field(default_factory=lambda: ["first_time", "low_vision", "impatient"],
                                 min_length=1, max_length=8)
+    twins: list[str] | None = Field(None, min_length=1, max_length=8)  # use instead of personas
+    use_history: bool = True  # twins only: False gives a baseline without behavioural history
     decider: Literal["mock", "llm"] = "llm"
     version: Literal["v1", "v2"] = "v1"
 
@@ -86,7 +89,11 @@ def journeys():
 
 @router.post("/api/runs", status_code=202, dependencies=[Depends(require_token)])
 async def start_run(body: StartRun, request: Request):
-    unknown = [p for p in body.personas if p not in config.personas()]
+    if body.twins and "personas" in body.model_fields_set:
+        raise HTTPException(400, "give either personas or twins, not both")
+    if body.twins and not all(RUN_ID.fullmatch(t) for t in body.twins):
+        raise HTTPException(400, "invalid twin id")
+    unknown = [] if body.twins else [p for p in body.personas if p not in config.personas()]
     if unknown:
         raise HTTPException(400, f"unknown personas: {', '.join(unknown)}")
     if not (config.SHOP / body.version).exists():
@@ -97,8 +104,15 @@ async def start_run(body: StartRun, request: Request):
     if sum(r["status"] in ACTIVE for r in await store.list_runs()) >= MAX_ACTIVE_RUNS:
         raise HTTPException(429, "too many runs queued; wait for one to finish")
     run_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{body.journey}-{body.version}-{secrets.token_hex(2)}"
-    request_data = body.model_dump()
+    request_data = body.model_dump(exclude={"twins", "use_history"})
     request_data["personas"] = list(dict.fromkeys(body.personas))
+    if body.twins:
+        ids = list(dict.fromkeys(body.twins))
+        try:
+            snapshots = await snapshot_twins(store, ids, body.journey, body.use_history)
+        except UnknownTwin as e:
+            raise HTTPException(400, str(e))
+        request_data.update(personas=ids, twins=ids, use_history=body.use_history, twin_snapshots=snapshots)
     await store.create_run({"id": run_id, "status": "queued", "request": request_data, "summary": [],
                             "finding_count": None, "error": None, "created_at": time.time(),
                             "claimed_by": None, "heartbeat_at": None, "finished_at": None})

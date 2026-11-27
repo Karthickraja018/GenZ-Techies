@@ -15,6 +15,8 @@ from fastapi.staticfiles import StaticFiles
 
 from . import config
 from .api.routes import router
+from .api.twins import router as twin_router
+from .behaviour import registry
 from .llm import Gateway
 from .store import StoreError, make_store
 from .worker import work_forever
@@ -28,6 +30,10 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 async def lifespan(app: FastAPI):
     app.state.store = make_store()
     app.state.gateway = Gateway.from_config()
+    try:
+        await registry.ensure_presets(app.state.store)
+    except Exception as e:  # e.g. migration not applied yet: persona runs must keep working
+        logging.getLogger("api").warning("digital twins unavailable: %s", e)
     worker = None
     if os.environ.get("WORKER_ENABLED", "1") == "1":
         shop = os.environ.get("SHOP_BASE_URL") or f"http://127.0.0.1:{os.environ.get('PORT', '8000')}/shop"
@@ -48,6 +54,7 @@ app.add_middleware(
     allow_origin_regex=os.environ.get("CORS_ORIGIN_REGEX") or None,
     allow_methods=["*"], allow_headers=["*"])
 app.include_router(router)
+app.include_router(twin_router)
 for _v in ("v1", "v2"):
     if (config.SHOP / _v).exists():
         app.mount(f"/shop/{_v}", StaticFiles(directory=config.SHOP / _v, html=True), name=f"shop-{_v}")

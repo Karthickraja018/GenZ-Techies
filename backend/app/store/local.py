@@ -91,5 +91,77 @@ class LocalStore:
     async def get_reviews(self, run_id):
         return self._read(self.root / run_id / "reviews.json", {})
 
+    # --- digital twins: one folder per twin under _twins/ ---
+    def _twin_file(self, twin_id: str, name: str) -> Path:
+        return self.root / "_twins" / twin_id / f"{name}.json"
+
+    async def create_twin(self, twin, version):
+        async with self._lock:
+            if self._twin_file(twin["id"], "twin").exists():
+                return False
+            self._write(self._twin_file(twin["id"], "versions"), [version])
+            self._write(self._twin_file(twin["id"], "twin"), twin)  # written last: marks the twin complete
+            return True
+
+    async def get_twin(self, twin_id):
+        return self._read(self._twin_file(twin_id, "twin"))
+
+    async def list_twins(self):
+        twins = [self._read(f) for f in self.root.glob("_twins/*/twin.json")]
+        return sorted(twins, key=lambda t: (t["created_at"], t["id"]))
+
+    async def add_twin_version(self, twin_id, expected_version, version):
+        async with self._lock:
+            twin = self._read(self._twin_file(twin_id, "twin"))
+            if not twin or twin["current_version"] != expected_version or version["version"] != expected_version + 1:
+                return False
+            path = self._twin_file(twin_id, "versions")
+            kept = [v for v in self._read(path, []) if v["version"] <= expected_version]
+            self._write(path, kept + [version])
+            self._write(self._twin_file(twin_id, "twin"), {
+                **twin, "current_version": version["version"], "profile": version["profile"],
+                "updated_at": version["created_at"]})
+            return True
+
+    async def get_twin_versions(self, twin_id):
+        return self._read(self._twin_file(twin_id, "versions"), [])
+
+    async def add_observations(self, observations):
+        async with self._lock:
+            for twin_id in {o["twin_id"] for o in observations}:
+                path = self._twin_file(twin_id, "observations")
+                rows = self._read(path, [])
+                known = {o["id"] for o in rows}
+                self._write(path, rows + [o for o in observations if o["twin_id"] == twin_id and o["id"] not in known])
+
+    async def list_observations(self, twin_id):
+        return self._read(self._twin_file(twin_id, "observations"), [])
+
+    async def update_observation(self, observation):
+        async with self._lock:
+            path = self._twin_file(observation["twin_id"], "observations")
+            self._write(path, [observation if o["id"] == observation["id"] else o for o in self._read(path, [])])
+
+    async def save_twin_metrics(self, row):
+        async with self._lock:
+            path = self._twin_file(row["twin_id"], "metrics")
+            rows = [m for m in self._read(path, []) if m["run_id"] != row["run_id"]]
+            self._write(path, rows + [row])
+
+    async def list_twin_metrics(self, twin_id):
+        return self._read(self._twin_file(twin_id, "metrics"), [])
+
+    async def add_proposal_decision(self, proposal):
+        async with self._lock:
+            path = self._twin_file(proposal["twin_id"], "proposals")
+            rows = self._read(path, [])
+            if any(p["id"] == proposal["id"] for p in rows):
+                return False
+            self._write(path, rows + [proposal])
+            return True
+
+    async def list_proposal_decisions(self, twin_id):
+        return self._read(self._twin_file(twin_id, "proposals"), [])
+
     async def close(self):
         pass

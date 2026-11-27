@@ -13,7 +13,12 @@
     "success": {
       "url_contains": "index.html",
       "js": "() => !!localStorage.getItem('user')"
-    }
+    },
+    "direct_path": [
+      "register.html",
+      "index.html"
+    ],
+    "reference_actions": 4
   },
   {
     "id": "buy",
@@ -31,6 +36,17 @@
     "success": {
       "url_contains": "done.html",
       "js": "() => !!localStorage.getItem('order')"
-    }
+    },
+    "direct_path": [
+      "index.html",
+      "product.html",
+      "cart.html",
+      "checkout1.html",
+      "checkout2.html",
+      "checkout3.html",
+      "checkout4.html",
+      "done.html"
+    ],
+    "reference_actions": 16
   }
 ]

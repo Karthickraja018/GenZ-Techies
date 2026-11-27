@@ -17,6 +17,7 @@ import time
 from app import config
 from app.llm import Gateway
 from app.pipeline import execute_run
+from app.runs import UnknownTwin, snapshot_twins
 from app.store import make_store
 
 
@@ -36,6 +37,8 @@ async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--journey", choices=list(config.journeys()), default="buy")
     ap.add_argument("--personas", default="all")
+    ap.add_argument("--twins", help="comma-separated digital twin ids (replaces --personas)")
+    ap.add_argument("--no-history", action="store_true", help="with --twins: ignore behavioural history")
     ap.add_argument("--decider", choices=["mock", "llm"], default="mock")
     ap.add_argument("--version", default="v1")
     args = ap.parse_args()
@@ -45,7 +48,9 @@ async def main():
 
     library = config.personas()
     ids = list(library) if args.personas == "all" else args.personas.split(",")
-    if unknown := [i for i in ids if i not in library]:
+    if args.twins:
+        ids = args.twins.split(",")
+    elif unknown := [i for i in ids if i not in library]:
         ap.error(f"unknown personas: {', '.join(unknown)}")
 
     try:
@@ -59,6 +64,12 @@ async def main():
     run = {"id": run_id, "status": "running", "summary": [], "finding_count": None, "error": None,
            "created_at": time.time(), "claimed_by": "cli", "heartbeat_at": time.time(), "finished_at": None,
            "request": {"journey": args.journey, "personas": ids, "decider": args.decider, "version": args.version}}
+    if args.twins:
+        try:
+            snapshots = await snapshot_twins(store, ids, args.journey, not args.no_history)
+        except UnknownTwin as e:
+            ap.error(str(e))
+        run["request"].update(twins=ids, use_history=not args.no_history, twin_snapshots=snapshots)
     await store.create_run(run)
     await execute_run(store, run, gateway, f"{serve_shop()}/{args.version}")
 

@@ -6,8 +6,10 @@ heuristic so the whole loop is testable offline and without an API key.
 import json
 import re
 
+from ..behaviour.context import prompt_block
+from ..behaviour.observations import page_of
 from ..llm import Gateway, Image
-from .actions import Action, check_against_page
+from .actions import Action, InvalidAction, check_against_page
 from .observer import compact
 
 SYSTEM = """You are simulating a real person using a website, to find usability problems.
@@ -31,6 +33,25 @@ Reply with JSON only: {"action":..., "target":..., "value":..., "reason":..., "e
 PERSONA_KEYS = ("name", "goal_style", "experience_level", "behavior", "preferences", "constraints")
 
 
+def twin_block(persona: dict) -> str:
+    twin = persona.get("twin")
+    if not twin:
+        return ""
+    facts = {"patience_0_to_100": twin["patience"], "abilities": twin["abilities"],
+             "secondary_goals": twin["secondary_goals"]}
+    return f"PROFILE DETAILS: {json.dumps(facts, separators=(',', ':'))}\n\n"
+
+
+def check_twin_action(action: Action, state: dict, history: list) -> None:
+    """A twin may not give up on a page before trying something there, so remembered history alone cannot
+    end a session. Applies with and without history, to keep sessions comparable."""
+    page = page_of(state["url"])
+    if (action.action == "report_blocker" and state["elements"]
+            and not any(h.get("page") == page for h in history)):
+        raise InvalidAction("you have not tried anything on this page in this session; "
+                            "try one element on screen before using report_blocker")
+
+
 class LLMDecider:
     def __init__(self, gateway: Gateway):
         self.gateway = gateway
@@ -38,14 +59,22 @@ class LLMDecider:
     async def decide(self, persona, journey, state, history, image: bytes | None = None) -> tuple[Action, dict]:
         prompt = (
             f"PERSONA:\n{json.dumps({k: persona[k] for k in PERSONA_KEYS if k in persona}, indent=1)}\n\n"
+            f"{twin_block(persona)}{prompt_block(persona.get('history_context'), page_of(state['url']))}"
             f"GOAL: {journey['goal']}\nTEST DATA you may use: {json.dumps(journey['test_data'])}\n\n"
             f"RECENT HISTORY:\n{json.dumps(history[-6:], indent=1)}\n\n"
             f"CURRENT PAGE:\n{compact(state)}\n"
         )
+        def check(candidate: Action):
+            check_against_page(candidate, state)
+            if persona.get("twin"):
+                check_twin_action(candidate, state, history)
+
         action, meta = await self.gateway.complete(
             "decide", Action, SYSTEM, prompt, images=[Image(image)] if image else [],
-            check=lambda a: check_against_page(a, state), temperature=0.4)
-        return action, {"lane": meta.lane, "model": meta.model, "tokens": meta.tokens}
+            check=check, temperature=0.4)
+        used = persona.get("history_context")
+        return action, {"lane": meta.lane, "model": meta.model, "tokens": meta.tokens,
+                        "history_patterns": len(used["patterns"]) if used else 0}
 
 
 class MockDecider:

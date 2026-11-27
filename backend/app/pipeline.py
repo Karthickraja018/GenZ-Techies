@@ -9,6 +9,7 @@ from playwright.async_api import async_playwright
 from . import config, findings
 from .agent.agent import run_persona
 from .agent.deciders import LLMDecider, MockDecider
+from .behaviour import memory
 from .store import Store
 
 log = logging.getLogger("pipeline")
@@ -65,16 +66,27 @@ async def execute_run(store: Store, run: dict, gateway, base_url: str) -> None:
     run_id, req = run["id"], run["request"]
     beat = asyncio.create_task(_heartbeat(store, run_id))
     try:
-        library, journey = config.personas(), config.journeys()[req["journey"]]
+        journey = config.journeys()[req["journey"]]
+        snapshots = req.get("twin_snapshots")
+        if snapshots:  # frozen when the run was created
+            personas = [{**snapshots[i]["persona"], "history_context": snapshots[i]["context"]} for i in req["twins"]]
+        else:
+            library = config.personas()
+            personas = [library[i] for i in req["personas"]]
         decider = MockDecider() if req["decider"] == "mock" else LLMDecider(gateway)
         results = await asyncio.wait_for(
-            _run_personas(store, run_id, [library[i] for i in req["personas"]], journey, decider, base_url),
+            _run_personas(store, run_id, personas, journey, decider, base_url),
             timeout=float(os.environ.get("RUN_TIMEOUT_S", "1800")))
         summary = [{k: r[k] for k in SUMMARY_KEYS} for r in results]
         await store.update_run(run_id, status="analyzing", summary=summary, heartbeat_at=time.time())
 
         if all(r["outcome"] == "error" for r in results):
             raise RuntimeError(f"every persona hit an error, e.g. {results[0]['reason']}")
+        if snapshots:
+            try:  # learning from a run must never make the run itself fail
+                await memory.record_run(store, run, results, journey)
+            except Exception:
+                log.exception("behaviour processing failed for run %s", run_id)
         report = await findings.build(results, config.journeys(),
                                       gateway=None if req["decider"] == "mock" else gateway)
         await store.save_report(run_id, report)

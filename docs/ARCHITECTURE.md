@@ -1,6 +1,7 @@
 # Architecture
 
 Status words used below: **built** (in the repo and tested locally), **planned** (not written yet).
+Current progress and verification are tracked in [STATUS.md](../STATUS.md).
 
 ## 1. System
 
@@ -16,7 +17,7 @@ Render free web service: one FastAPI process
    |                                              |- Gemini
    |                                              '- OpenAI-compatible (Groq, others)
    '- Demo shop (static, /shop/v1)
-Supabase: Postgres (data and queue) + Storage (screenshots)   built, not yet tried on a real project
+Supabase: Postgres (data and queue) + Storage (screenshots)   built
 ```
 
 Without `SUPABASE_URL` and `SUPABASE_KEY` the same code stores everything in `backend/runs/`.
@@ -33,6 +34,8 @@ backend/
     llm/               base, gateway, limiter, providers/
     agent/             agent (loop), deciders, actions, observer, a11y
     findings/          engine (rules, merge, score, writer), report (markdown)
+    behaviour/         digital twins, observations, metrics, context, evolution, comparison
+    runs.py            twin snapshots for a run
     store/             base (contract), local, supabase
     personas.json  journeys.json  config.py
   llm.yaml             lanes, limits, role chains
@@ -115,6 +118,9 @@ Persona: id, name, source (preset|generated), version, description, goals[],
 - The model may only set browser behaviours the runner implements.
 - Patience drops on failed actions, errors, no feedback, repeated questions and low clarity.
 
+Digital twins extend these presets with persistent identity, immutable versions and validated behaviour
+history: see **[Behavioural Intelligence Engine](BEHAVIOURAL_INTELLIGENCE.md)** (built, backend only).
+
 ## 6. Data
 
 | Table | Content |
@@ -127,7 +133,8 @@ Persona: id, name, source (preset|generated), version, description, goals[],
 | Storage bucket `screenshots` | private; served through the API |
 
 Queue: `claim_run()` uses `FOR UPDATE SKIP LOCKED`. A run whose heartbeat is older than 5 minutes is
-marked failed. Planned tables: `personas`, `llm_calls`, `decision_cache`.
+marked failed. Twin tables come from `supabase/migrations/002_behavioural_intelligence.sql`.
+Planned tables: `llm_calls`, `decision_cache`.
 
 ## 7. API
 
@@ -144,7 +151,8 @@ marked failed. Planned tables: `personas`, `llm_calls`, `decision_cache`.
 | `GET /api/runs/{id}/metrics` | completion and acceptance rates |
 
 "(token)" means the `X-Run-Token` header is required when `RUN_TOKEN` is set.
-Interactive docs: `/docs`.
+Twin, validation, evolution and comparison endpoints are listed in
+[BEHAVIOURAL_INTELLIGENCE.md](BEHAVIOURAL_INTELLIGENCE.md#9-api). Interactive docs: `/docs`.
 
 ## 8. Hosting on Render's free plan
 

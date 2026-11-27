@@ -32,3 +32,15 @@ to change a decision, add a new row that names the one it replaces.
 | 23 | 2026-11-27 | Impl | API decider values are `llm` and `mock` (was `gemini`) | Provider-neutral |
 | 24 | 2026-11-27 | Impl | Docker on `python:3.12-slim` with Playwright's headless shell; versions pinned | Browser always matches the library; smaller image |
 | 25 | 2026-11-28 | Impl | Startup rejects a `postgresql://` URL or a publishable key in the Supabase settings | The app uses the HTTPS API and needs a key that can write |
+| 26 | 2026-11-28 | Team | Implementation status lives in its own file, `STATUS.md`; instruction.md links to it | One place to update |
+| 27 | 2026-11-28 | Team | Product direction: Behavioural Digital Twin testing platform; Behavioural Intelligence Engine inside the existing backend | See docs/BEHAVIOURAL_INTELLIGENCE.md |
+| 28 | 2026-11-28 | Impl | Twin ids and times follow existing conventions (text, epoch seconds), not UUID/TIMESTAMPTZ | One convention across local and Supabase stores |
+| 29 | 2026-11-28 | Impl | `personas` runs stay as before; history applies only to `twins` runs; presets keep their ids as twin ids | Backward compatibility |
+| 30 | 2026-11-28 | Impl | Behavioural context is built once at run creation and stored in the snapshot | No queries during decisions; repeatable and auditable |
+| 31 | 2026-11-28 | Impl | Mock-run observations never enter context or evolution | The mock script is not the twin's behaviour |
+| 32 | 2026-11-28 | Impl | No `hesitation` observation | No reliable timing data |
+| 33 | 2026-11-28 | Impl | Persona timeout now yields outcome `error` (replaces the earlier `abandoned`) | The timer includes LLM waiting |
+| 34 | 2026-11-28 | Impl | Trait changes need accepted evidence from 2 or more runs and explicit approval; versions are append-only | Avoid silent or noise-driven drift |
+| 35 | 2026-11-28 | Impl | Added proposal and run-comparison endpoints beyond the brief's list | Required by the evolution and comparison features |
+| 36 | 2026-11-28 | Impl | No project or workspace tables | No tenancy exists; not needed for the demo |
+| 37 | 2026-11-28 | Impl | A twin may not report a blocker on a page it has not tried in this session; stronger history wording | In a live test, accepted history made the twin quit without trying |
