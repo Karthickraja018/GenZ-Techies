@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 
-from app.store import StoreError, SupabaseStore
+from app.store import StoreError, SupabaseStore, make_store
 
 
 def call(handler, method, *args, **kwargs):
@@ -65,3 +65,14 @@ def test_persona_runs_join_their_steps():
 def test_missing_screenshot_is_none():
     result, _ = call(lambda r, n: httpx.Response(400), "get_screenshot", "r", "p", "s.jpg")
     assert result is None
+
+
+@pytest.mark.parametrize("url,key,hint", [
+    ("postgresql://postgres:pw@db.x.supabase.co:5432/postgres", "sb_secret_x", "project URL"),
+    ("https://x.supabase.co", "sb_publishable_x", "secret key"),
+])
+def test_wrong_settings_are_explained(monkeypatch, url, key, hint):
+    monkeypatch.setenv("SUPABASE_URL", url)
+    monkeypatch.setenv("SUPABASE_KEY", key)
+    with pytest.raises(RuntimeError, match=hint):
+        make_store()

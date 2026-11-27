@@ -31,3 +31,4 @@ to change a decision, add a new row that names the one it replaces.
 | 22 | 2026-11-27 | Impl | Optional `RUN_TOKEN`; at most 3 active runs; persona IDs validated | Protect the free quota on a public URL |
 | 23 | 2026-11-27 | Impl | API decider values are `llm` and `mock` (was `gemini`) | Provider-neutral |
 | 24 | 2026-11-27 | Impl | Docker on `python:3.12-slim` with Playwright's headless shell; versions pinned | Browser always matches the library; smaller image |
+| 25 | 2026-11-28 | Impl | Startup rejects a `postgresql://` URL or a publishable key in the Supabase settings | The app uses the HTTPS API and needs a key that can write |

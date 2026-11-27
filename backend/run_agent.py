@@ -48,7 +48,10 @@ async def main():
     if unknown := [i for i in ids if i not in library]:
         ap.error(f"unknown personas: {', '.join(unknown)}")
 
-    store, gateway = make_store(), Gateway.from_config()
+    try:
+        store, gateway = make_store(), Gateway.from_config()
+    except RuntimeError as e:
+        ap.error(str(e))
     if args.decider == "llm" and not gateway.available("decide"):
         ap.error("no LLM API key set (GEMINI_API_KEY or GROQ_API_KEY)")
     run_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{args.journey}-{args.version}-{secrets.token_hex(2)}"

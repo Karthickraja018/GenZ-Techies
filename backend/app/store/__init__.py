@@ -12,6 +12,12 @@ def make_store() -> Store:
     if bool(url) != bool(key):
         raise RuntimeError("set both SUPABASE_URL and SUPABASE_KEY, or neither")
     if url:
+        if not url.startswith(("https://", "http://")):
+            raise RuntimeError("SUPABASE_URL must be the project URL (https://<project-ref>.supabase.co), "
+                               "not the postgresql:// connection string")
+        if key.startswith("sb_publishable_"):
+            raise RuntimeError("SUPABASE_KEY is the publishable key, which cannot write. Use the secret key "
+                               "(sb_secret_...) from Project Settings -> API Keys")
         return SupabaseStore(url, key)
     return LocalStore(os.environ.get("RUNS_DIR") or BACKEND / "runs")
 

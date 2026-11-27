@@ -54,8 +54,10 @@ Invoke-RestMethod -Method Post http://localhost:8000/api/runs -ContentType appli
 
 ## Set up Supabase
 1. Create a project; open the SQL editor; run `backend/supabase/schema.sql`.
-2. Copy the project URL and the **secret** (or `service_role`) key into `SUPABASE_URL` and
-   `SUPABASE_KEY`. Never put that key in the frontend or in git.
+2. `SUPABASE_URL` is the project URL, `https://<project-ref>.supabase.co`, **not** the
+   `postgresql://` connection string.
+3. `SUPABASE_KEY` is the **secret** key (`sb_secret_...`) or legacy `service_role` key, **not** the
+   publishable key. Never put it in the frontend or in git.
 
 ## Deploy to Render
 1. Push the repository to GitHub.
@@ -66,11 +68,11 @@ Invoke-RestMethod -Method Post http://localhost:8000/api/runs -ContentType appli
 
 ## Current state (update when it changes)
 
-Date: 2026-11-27.
+Date: 2026-11-28.
 
 | Area | State |
 |---|---|
-| LLM gateway, Gemini and Groq adapters, pacing, fallback | Built; tested against a fake transport only. **No real key has been tried** |
+| LLM gateway, Gemini and Groq adapters, pacing, fallback | Built. Real `register` run (1 persona) passed on Gemini and on Groq alone. Longer runs and rate-limit behaviour not tried live |
 | Async runner, screenshot and success-check fixes, crash handling | Built, tested with the mock decider |
 | API, queue worker, local store | Built, tested |
 | Supabase store and schema | Built; request shapes tested. **Not run against a real project** |
@@ -81,8 +83,8 @@ Date: 2026-11-27.
 | `demo-shop/v2`, heatmap, Jira export | Not started |
 
 ## Next tasks, in order
-1. Run a real LLM journey locally; correct limits and model IDs in `backend/llm.yaml`.
-2. Create the Supabase project and verify a run end to end.
+1. Run a full 3-persona `buy` journey with the real LLM; check the limits in `backend/llm.yaml`.
+2. Run `schema.sql` in the Supabase project, set the secret key, and verify a run end to end.
 3. Deploy to Render; measure run time and watch memory.
 4. Action batching, patience model, visual audit, label detector, finding merge.
 5. Freeze the API, then build the frontend.
