@@ -132,6 +132,11 @@ class SupabaseStore:
     async def add_twin_version(self, twin_id, expected_version, version):
         return await self._rpc("add_twin_version", p_twin_id=twin_id, p_expected=expected_version, p_version=version)
 
+    async def set_twin_flags(self, twin_id, fields):
+        twin = await self.get_twin(twin_id)
+        if twin:
+            await self._patch("digital_twins", {"data": {**twin, **fields}}, id=f"eq.{twin_id}")
+
     async def get_twin_versions(self, twin_id):
         rows = await self._select("twin_versions", twin_id=f"eq.{twin_id}", select="data", order="version")
         return [r["data"] for r in rows]
@@ -173,6 +178,19 @@ class SupabaseStore:
 
     async def list_proposal_decisions(self, twin_id):
         rows = await self._select("twin_proposals", twin_id=f"eq.{twin_id}", select="data")
+        return [r["data"] for r in rows]
+
+    # --- records (supabase/migrations/003_records.sql) ---
+    async def save_record(self, kind, record):
+        await self._upsert("records", {"kind": kind, "id": record["id"], "data": record,
+                                       "created_at": record["created_at"]}, "kind,id")
+
+    async def get_record(self, kind, record_id):
+        rows = await self._select("records", kind=f"eq.{kind}", id=f"eq.{record_id}", select="data")
+        return rows[0]["data"] if rows else None
+
+    async def list_records(self, kind):
+        rows = await self._select("records", kind=f"eq.{kind}", select="data", order="created_at,id")
         return [r["data"] for r in rows]
 
     async def close(self):

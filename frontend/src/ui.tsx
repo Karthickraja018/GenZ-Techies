@@ -1,0 +1,206 @@
+import { cloneElement, useEffect, useId, type ReactElement, type ReactNode } from "react";
+import { Link } from "react-router";
+import type { Loaded } from "./hooks";
+
+export function Page({ title, intro, actions, children }: {
+  title: string;
+  intro?: ReactNode;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    document.title = `${title} - PersonaPilot`;
+  }, [title]);
+  return (
+    <>
+      <header className="page-head">
+        <div>
+          <h1>{title}</h1>
+          {intro && <p className="muted">{intro}</p>}
+        </div>
+        {actions && <div className="row">{actions}</div>}
+      </header>
+      {children}
+    </>
+  );
+}
+
+export function Card({ title, aside, children }: { title?: ReactNode; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="card">
+      {title && (
+        <div className="card-head">
+          <h2>{title}</h2>
+          {aside}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+export const ErrorNote = ({ message }: { message?: string }) =>
+  message ? (
+    <p className="note error" role="alert">
+      {message}
+    </p>
+  ) : null;
+
+export const Empty = ({ children }: { children: ReactNode }) => <p className="empty">{children}</p>;
+
+/** Loading, error and success states for one request. */
+export function Load<T>({ from, children }: { from: Loaded<T>; children: (data: T) => ReactNode }) {
+  return (
+    <>
+      {from.error && (
+        <div className="note error" role="alert">
+          {from.error}{" "}
+          <button className="link" onClick={from.reload}>
+            Try again
+          </button>
+        </div>
+      )}
+      {from.loading && (
+        <p className="muted" role="status">
+          Loading...
+        </p>
+      )}
+      {from.data !== undefined && children(from.data)}
+    </>
+  );
+}
+
+// Status is always an icon plus a word, never colour alone.
+const TONES: Record<string, [tone: string, icon: string]> = {
+  done: ["good", "✓"],
+  completed: ["good", "✓"],
+  accepted: ["good", "✓"],
+  approved: ["good", "✓"],
+  running: ["info", "▶"],
+  analyzing: ["info", "▶"],
+  queued: ["neutral", "…"],
+  pending: ["neutral", "…"],
+  abandoned: ["warning", "↩"],
+  blocked: ["serious", "■"],
+  rejected: ["neutral", "✕"],
+  failed: ["critical", "✕"],
+  cancelled: ["neutral", "✕"],
+  error: ["critical", "!"],
+  critical: ["critical", "▲▲"],
+  high: ["serious", "▲"],
+  medium: ["warning", "◆"],
+  low: ["neutral", "▽"],
+};
+
+export function Badge({ value, label }: { value: string; label?: string }) {
+  const [tone, icon] = TONES[value] ?? ["neutral", "•"];
+  return (
+    <span className={`badge ${tone}`}>
+      <span aria-hidden="true">{icon}</span> {label ?? value}
+    </span>
+  );
+}
+
+export const Tag = ({ children }: { children: ReactNode }) => <span className="tag">{children}</span>;
+
+export function Stat({ label, value, to, hint }: { label: string; value: ReactNode; to?: string; hint?: string }) {
+  const body = (
+    <>
+      <span className="stat-label">{label}</span>
+      <span className="stat-value">{value}</span>
+      {hint && <span className="muted small">{hint}</span>}
+    </>
+  );
+  return to ? (
+    <Link className="stat" to={to}>
+      {body}
+    </Link>
+  ) : (
+    <div className="stat">{body}</div>
+  );
+}
+
+/** One-series horizontal bars; the numbers are printed, so nothing depends on colour. */
+export function Bars({ title, values }: { title: string; values: Record<string, number> }) {
+  const max = Math.max(1, ...Object.values(values));
+  return (
+    <figure className="bars">
+      <figcaption>{title}</figcaption>
+      {Object.keys(values).length === 0 && <Empty>No data.</Empty>}
+      {Object.entries(values).map(([name, n]) => (
+        <div className="bar-row" key={name} title={`${name}: ${n}`}>
+          <span>{name}</span>
+          <span className="bar-track">
+            <span className="bar" style={{ width: `${(n / max) * 100}%` }} />
+          </span>
+          <span className="num">{n}</span>
+        </div>
+      ))}
+    </figure>
+  );
+}
+
+export function Table({ head, children, label }: { head: ReactNode[]; children: ReactNode; label: string }) {
+  return (
+    <div className="table-scroll" tabIndex={0} role="region" aria-label={label}>
+      <table>
+        <thead>
+          <tr>
+            {head.map((h, i) => (
+              <th key={i} scope="col">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>{children}</tbody>
+      </table>
+    </div>
+  );
+}
+
+/** A labelled control. The hint describes the control; it is not part of its name. */
+export function Field({ label, hint, children }: {
+  label: string;
+  hint?: string;
+  children: ReactElement<{ id?: string; "aria-describedby"?: string }>;
+}) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      {cloneElement(children, { id, "aria-describedby": hint ? `${id}-hint` : undefined })}
+      {hint && (
+        <span id={`${id}-hint`} className="muted small">
+          {hint}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function Screenshot({ src, alt }: { src?: string; alt: string }) {
+  if (!src) return <div className="shot missing">Screenshot not available</div>;
+  return (
+    <a href={src} target="_blank" rel="noreferrer" className="shot">
+      <img
+        src={src}
+        alt={alt}
+        loading="lazy"
+        onError={(e) => {
+          e.currentTarget.replaceWith(Object.assign(document.createElement("span"), { textContent: "Screenshot not available" }));
+        }}
+      />
+    </a>
+  );
+}
+
+export const when = (seconds: number | null | undefined) =>
+  seconds ? new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "-";
+
+export const percent = (ratio: number | null | undefined) =>
+  ratio === null || ratio === undefined ? "n/a" : `${Math.round(ratio * 100)}%`;
+
+export const words = (id: string) => id.replace(/[_:]/g, " ");
+
+export const isActive = (status?: string) => status === "queued" || status === "running" || status === "analyzing";

@@ -3,4 +3,7 @@
 <h1>Step 4</h1><p>Review your order.</p>
 <!-- FLAW: needless review step; final button is vague -->
 <button class="btn" id="go">OK</button></main>
-<script>go.onclick=()=>{set('order',1001);set('cart',[]);location.href='done.html'}</script></body></html>
+<!-- FLAW: slow server, button stays enabled and nothing shows progress, so people click again (duplicate orders) -->
+<script>go.onclick=async()=>{const r=await fetch('/demo-api/orders',{method:'POST',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify({items:get('cart',[]),delay_ms:2500})});const o=await r.json();
+ set('order',o.order_id);set('cart',[]);location.href='done.html'}</script></body></html>

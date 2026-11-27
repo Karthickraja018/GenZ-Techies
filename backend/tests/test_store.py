@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 
-from app.store import StoreError, SupabaseStore, make_store
+from app.store import LocalStore, StoreError, SupabaseStore, make_store
 
 
 def call(handler, method, *args, **kwargs):
@@ -101,3 +101,27 @@ def test_second_proposal_decision_is_refused():
     result, _ = call(lambda r, n: httpx.Response(200, json=[]), "add_proposal_decision",
                      {"id": "p", "twin_id": "t", "status": "approved"})
     assert result is False
+
+
+def test_record_request_shapes():
+    record = {"id": "prj_1", "name": "Acme", "created_at": 1.0}
+    _, seen = call(lambda r, n: httpx.Response(201), "save_record", "project", record)
+    assert seen[0].url.path == "/rest/v1/records" and seen[0].url.params["on_conflict"] == "kind,id"
+    assert json.loads(seen[0].content) == {"kind": "project", "id": "prj_1", "data": record, "created_at": 1.0}
+    found, seen = call(lambda r, n: httpx.Response(200, json=[{"data": record}]), "get_record", "project", "prj_1")
+    assert found == record and seen[0].url.params["kind"] == "eq.project" and seen[0].url.params["id"] == "eq.prj_1"
+    rows, _ = call(lambda r, n: httpx.Response(200, json=[]), "list_records", "project")
+    assert rows == []
+
+
+def test_local_records_are_upserted_and_listed_oldest_first(tmp_path):
+    async def go():
+        store = LocalStore(tmp_path)
+        await store.save_record("project", {"id": "b", "created_at": 2.0, "n": 1})
+        await store.save_record("project", {"id": "a", "created_at": 1.0, "n": 1})
+        await store.save_record("project", {"id": "b", "created_at": 2.0, "n": 2})
+        assert [(r["id"], r["n"]) for r in await store.list_records("project")] == [("a", 1), ("b", 2)]
+        assert await store.get_record("project", "missing") is None and await store.list_records("other") == []
+        assert await store.list_runs() == []  # records are not mistaken for runs
+
+    asyncio.run(go())

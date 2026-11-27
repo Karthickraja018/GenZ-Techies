@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TrailMart - Product</title>
+<link rel="stylesheet" href="style.css"><script src="app.js"></script></head>
+<body><main>
+<div id="p"></div>
+<p id="status" class="ok" role="status" hidden></p>
+</main>
+<script>
+const p=PRODUCTS.find(x=>x.id==new URLSearchParams(location.search).get('id'))||PRODUCTS[0];
+document.getElementById('p').innerHTML=`<h1>${p.name}</h1><p class="price">$${p.price}</p><p>${p.desc}</p>
+<button class="btn" id="add">Add to bag</button>`;
+document.getElementById('add').onclick=()=>{const c=get('cart',[]);c.push(p.id);set('cart',c);updateBag();
+ const s=document.getElementById('status');s.hidden=false;s.textContent=`${p.name} added to your bag (${c.length} item${c.length>1?'s':''}).`};
+</script></body></html>

@@ -73,6 +73,12 @@ class CreateTwin(Strict):
     profile: TwinProfile
 
 
+class EditTwin(Strict):
+    profile: TwinProfile
+    change_reason: str = Field(min_length=1, max_length=500)
+    expected_version: int = Field(ge=1)
+
+
 class ValidateObservation(Strict):
     decision: Literal["accepted", "rejected"]
     reason: str = Field("", max_length=1000)

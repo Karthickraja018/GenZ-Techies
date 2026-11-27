@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TrailMart - Create account</title>
+<link rel="stylesheet" href="style.css"><script src="app.js"></script></head>
+<body><main>
+<h1>Create account</h1>
+<div id="e" role="alert"></div>
+<form id="f" novalidate>
+<label for="n">Full name</label>
+<input id="n" autocomplete="name" required>
+<label for="m">Email address</label>
+<input id="m" type="email" autocomplete="email" required>
+<label for="pw">Password</label>
+<input id="pw" aria-describedby="pw-hint" type="password" autocomplete="new-password" required>
+<p class="hint" id="pw-hint">At least 8 characters, including 1 symbol.</p>
+<button class="btn" type="submit">Create account</button>
+</form>
+</main>
+<script>
+f.onsubmit=ev=>{ev.preventDefault();
+ const checks=[[n,!!n.value.trim(),'Enter your full name.'],
+  [m,/^\S+@\S+$/.test(m.value),'Enter an email address such as name@example.com.'],
+  [pw,pw.value.length>=8&&/\W/.test(pw.value),'Password must have at least 8 characters, including 1 symbol.']];
+ checks.forEach(([i,ok])=>i.setAttribute('aria-invalid',!ok));
+ const bad=checks.filter(x=>!x[1]);
+ if(bad.length){e.innerHTML=`<div class="err">${bad.map(x=>x[2]).join(' ')}</div>`;bad[0][0].focus();return}
+ set('user',{name:n.value,email:m.value});location.href='index.html'};
+</script></body></html>

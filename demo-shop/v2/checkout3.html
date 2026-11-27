@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TrailMart - Payment</title>
+<link rel="stylesheet" href="style.css"><script src="app.js"></script></head>
+<body><main>
+<h1>Payment</h1>
+<p>Step 2 of 2. Check your order, then place it.</p>
+<div id="summary"></div>
+<div id="e" role="alert"></div>
+<form id="f" novalidate>
+<label for="cc">Card number</label>
+<input id="cc" aria-describedby="cc-hint" autocomplete="cc-number" inputmode="numeric" required>
+<p class="hint" id="cc-hint">Demo shop: use 4242 4242 4242 4242</p>
+<label for="ex">Expiry date (MM/YY)</label>
+<input id="ex" autocomplete="cc-exp" required>
+<button class="btn" type="submit" id="place">Place order</button>
+<p id="progress" role="status" aria-live="polite"></p>
+</form>
+</main>
+<script>
+const items=get('cart',[]).map(i=>PRODUCTS.find(x=>x.id==i)).filter(Boolean),ship=get('ship',null);
+summary.innerHTML=`<h2>Order summary</h2><ul>${items.map(p=>`<li>${p.name} - $${p.price}</li>`).join('')}</ul>
+<p>Total: $${items.reduce((t,p)=>t+p.price,0).toFixed(2)}</p>${ship?'<p id="to"></p>':''}`;
+if(ship)document.getElementById('to').textContent=`Ship to: ${ship.a}, ${ship.c} ${ship.z}`;
+f.onsubmit=ev=>{ev.preventDefault();
+ const problems=[];
+ const card=!/^\d{16}$/.test(cc.value.replace(/\s/g,''));cc.setAttribute('aria-invalid',card);if(card)problems.push('a 16-digit card number');
+ const date=!/^(0[1-9]|1[0-2])\/\d{2}$/.test(ex.value.trim());ex.setAttribute('aria-invalid',date);if(date)problems.push('the card expiry date as MM/YY');
+ if(problems.length){e.innerHTML=`<div class="err">Enter ${problems.join(' and ')}.</div>`;(card?cc:ex).focus();return}
+ place.disabled=true;place.setAttribute('aria-busy','true');place.textContent='Placing your order...';
+ progress.textContent='Placing your order. Please wait.';
+ const key=sessionStorage.getItem('checkout')||crypto.randomUUID();sessionStorage.setItem('checkout',key);
+ fetch('/demo-api/orders',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({items,idempotency_key:key,delay_ms:400})})
+ .then(r=>r.json()).then(o=>{sessionStorage.removeItem('checkout');set('order',o.order_id);set('cart',[]);location.href='done.html'})
+ .catch(()=>{place.disabled=false;place.removeAttribute('aria-busy');place.textContent='Place order';
+  e.innerHTML='<div class="err">Your order could not be placed. Check your connection and try again.</div>'})};
+</script></body></html>

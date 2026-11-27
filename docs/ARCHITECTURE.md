@@ -6,7 +6,7 @@ Current progress and verification are tracked in [STATUS.md](../STATUS.md).
 ## 1. System
 
 ```
-Vercel: React frontend (planned)
+Vercel: React frontend (built, not deployed)
    | REST, polling every 2 s
 Render free web service: one FastAPI process
    |- API (app/api)               built
@@ -28,7 +28,8 @@ Without `SUPABASE_URL` and `SUPABASE_KEY` the same code stores everything in `ba
 backend/
   app/
     main.py            app setup, CORS, shop, worker startup
-    api/routes.py      REST endpoints
+    api/               routes, twins, projects, insights (dashboard and analytics)
+    insights.py        read-only summaries for dashboard, analytics and heatmap
     worker.py          claims queued runs
     pipeline.py        one run: personas -> findings -> report
     llm/               base, gateway, limiter, providers/
@@ -39,10 +40,11 @@ backend/
     store/             base (contract), local, supabase
     personas.json  journeys.json  config.py
   llm.yaml             lanes, limits, role chains
-  supabase/schema.sql
+  supabase/            schema.sql and migrations/
   tests/
   run_agent.py         command-line runner
-demo-shop/             flawed target app and planted_issues.json
+demo-shop/             v1 flawed target, v2 corrected, planted_issues.json
+frontend/              React + TypeScript + Vite: src/pages, api.ts (only backend access)
 ```
 
 ## 3. LLM gateway
@@ -129,7 +131,8 @@ history: see **[Behavioural Intelligence Engine](BEHAVIOURAL_INTELLIGENCE.md)** 
 | `persona_runs` | persona snapshot, outcome, accessibility results |
 | `steps` | one row per event, written live |
 | `reports` | findings report per run |
-| `reviews` | accept or reject per finding |
+| `reviews` | latest decision per finding plus its history |
+| `records` | projects (migration `003_records.sql`) |
 | Storage bucket `screenshots` | private; served through the API |
 
 Queue: `claim_run()` uses `FOR UPDATE SKIP LOCKED`. A run whose heartbeat is older than 5 minutes is
@@ -149,6 +152,10 @@ Planned tables: `llm_calls`, `decision_cache`.
 | `PATCH /api/runs/{id}/findings/{fid}/review` (token) | accept, reject or reset |
 | `GET /api/runs/{id}/report` | markdown report including reviews |
 | `GET /api/runs/{id}/metrics` | completion and acceptance rates |
+| `GET /api/runs/{id}/findings.csv` | findings with review state |
+| `GET, POST /api/projects`, `GET, PATCH /api/projects/{id}` (writes need token) | projects; `POST /api/runs` takes `project_id`, `GET /api/runs?project_id=` filters |
+| `GET /api/dashboard?project_id=` | counts, review queue, activity |
+| `GET /api/analytics?project_id=&journey=&version=&decider=&persona=` | outcomes, finding distribution, abandonment heatmap |
 
 "(token)" means the `X-Run-Token` header is required when `RUN_TOKEN` is set.
 Twin, validation, evolution and comparison endpoints are listed in

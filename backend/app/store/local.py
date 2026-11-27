@@ -123,6 +123,11 @@ class LocalStore:
                 "updated_at": version["created_at"]})
             return True
 
+    async def set_twin_flags(self, twin_id, fields):
+        async with self._lock:
+            path = self._twin_file(twin_id, "twin")
+            self._write(path, {**self._read(path), **fields})
+
     async def get_twin_versions(self, twin_id):
         return self._read(self._twin_file(twin_id, "versions"), [])
 
@@ -162,6 +167,21 @@ class LocalStore:
 
     async def list_proposal_decisions(self, twin_id):
         return self._read(self._twin_file(twin_id, "proposals"), [])
+
+    # --- records: one file per kind under _records/ ---
+    def _records_file(self, kind: str) -> Path:
+        return self.root / "_records" / f"{kind}.json"
+
+    async def save_record(self, kind, record):
+        async with self._lock:
+            path = self._records_file(kind)
+            self._write(path, {**self._read(path, {}), record["id"]: record})
+
+    async def get_record(self, kind, record_id):
+        return self._read(self._records_file(kind), {}).get(record_id)
+
+    async def list_records(self, kind):
+        return sorted(self._read(self._records_file(kind), {}).values(), key=lambda r: (r["created_at"], r["id"]))
 
     async def close(self):
         pass

@@ -7,6 +7,7 @@ import json
 import re
 
 from ..behaviour.context import prompt_block
+from ..knowledge import prompt_block as briefing_block
 from ..behaviour.observations import page_of
 from ..llm import Gateway, Image
 from .actions import Action, InvalidAction, check_against_page
@@ -60,6 +61,7 @@ class LLMDecider:
         prompt = (
             f"PERSONA:\n{json.dumps({k: persona[k] for k in PERSONA_KEYS if k in persona}, indent=1)}\n\n"
             f"{twin_block(persona)}{prompt_block(persona.get('history_context'), page_of(state['url']))}"
+            f"{briefing_block(persona.get('briefing'))}"
             f"GOAL: {journey['goal']}\nTEST DATA you may use: {json.dumps(journey['test_data'])}\n\n"
             f"RECENT HISTORY:\n{json.dumps(history[-6:], indent=1)}\n\n"
             f"CURRENT PAGE:\n{compact(state)}\n"
@@ -74,7 +76,8 @@ class LLMDecider:
             check=check, temperature=0.4)
         used = persona.get("history_context")
         return action, {"lane": meta.lane, "model": meta.model, "tokens": meta.tokens,
-                        "history_patterns": len(used["patterns"]) if used else 0}
+                        "history_patterns": len(used["patterns"]) if used else 0,
+                        "briefing_items": len((persona.get("briefing") or {}).get("items", []))}
 
 
 class MockDecider:
@@ -85,7 +88,9 @@ class MockDecider:
         (r"card", "card"), (r"mm/yy|expir", "expiry"), (r"address", "address"),
         (r"city", "city"), (r"zip|postal", "zip"),
     ]
-    CLICK_ORDER = ["proceed", "ok", "next", "continue", "+", "add", "bag", "go"]
+    CLICK_ORDER = ["proceed", "ok", "next", "continue", "+", "add", "bag", "go",
+                   "create account", "continue to checkout", "continue to payment", "place order"]  # v2 labels
+    ADD_NAMES = ("+", "add to bag")
 
     async def decide(self, persona, journey, state, history, image: bytes | None = None):
         return self._choose(journey, state, history), {"lane": "mock"}
@@ -105,15 +110,17 @@ class MockDecider:
 
         # 2. shop navigation by page
         if "product.html" in url:
-            added = any(h["action"] == "click" and h.get("target_name") == "+" and h["result"] == "ok" for h in history)
-            want = "bag" if added else "+"
+            added = any(h["action"] == "click" and (h.get("target_name") or "").lower() in self.ADD_NAMES
+                        and h["result"] == "ok" for h in history)
+            want = ("bag",) if added else self.ADD_NAMES
             for e in els:
                 if (e["name"] or "").lower().startswith(want):
                     return self._click(e, "Add the item, then open the bag" if not added else "Open the bag")
         if url.rstrip("/").endswith("index.html") or url.endswith("/"):
             if journey["id"] == "buy":
                 for e in els:
-                    if (e["name"] or "").lower() == "go":
+                    name = (e["name"] or "").lower()
+                    if name == "go" or name.startswith("view "):
                         return self._click(e, "Open the first product")
 
         # 3. click the next obvious forward control
@@ -121,6 +128,9 @@ class MockDecider:
             for e in els:
                 if (e["name"] or "").strip().lower() == word and e["tag"] in ("button", "a"):
                     return self._click(e, f"Press '{e['name']}' to move forward")
+        if not history or history[-1]["action"] != "wait":  # e.g. "Placing your order...": look again first
+            return {"action": "wait", "reason": "Nothing to press; wait for the page", "expected_result": "Page updates",
+                    "confidence": 0.4}
         return {"action": "report_blocker", "reason": "No obvious next action", "expected_result": "", "confidence": 0.3}
 
     @staticmethod

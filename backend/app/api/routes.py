@@ -1,65 +1,82 @@
-"""REST endpoints. Handlers only touch the store; the worker does the running."""
+"""Run, replay, findings, evidence and report endpoints. Handlers only touch the store; the worker runs.
+
+All data endpoints require a signed-in principal and only see their workspace's runs.
+"""
+import asyncio
 import os
 import re
 import secrets
 import time
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
-from .. import config, findings
+from .. import aggregate, config, findings, knowledge, security, worker
+from ..agent.agent import feedback_ms
+from ..findings import reviews as review_log
 from ..runs import UnknownTwin, snapshot_twins
 from ..store import ACTIVE
+from .auth import Principal, audit, principal, writer, ws_of
+from .targets import application, resolve_journey
 
 router = APIRouter()
 RUN_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
 SHOT = re.compile(r"[A-Za-z0-9_]{1,60}\.jpg")
+VERSION = re.compile(r"[A-Za-z0-9._-]{1,40}")
 MAX_ACTIVE_RUNS = 3
 
 
 class StartRun(BaseModel):
-    journey: Literal["register", "buy"] = "buy"
+    journey: str = Field("buy", pattern=r"^[A-Za-z0-9_-]{1,80}$")
     personas: list[str] = Field(default_factory=lambda: ["first_time", "low_vision", "impatient"],
                                 min_length=1, max_length=8)
     twins: list[str] | None = Field(None, min_length=1, max_length=8)  # use instead of personas
     use_history: bool = True  # twins only: False gives a baseline without behavioural history
     decider: Literal["mock", "llm"] = "llm"
-    version: Literal["v1", "v2"] = "v1"
+    version: str = Field("v1", max_length=40)  # demo shop version, or the tested build of an application
+    project_id: str | None = Field(None, max_length=80)
+    application_id: str | None = Field(None, max_length=80)
+    environment_id: str | None = Field(None, max_length=40)
 
 
 class Review(BaseModel):
     status: Literal["accepted", "rejected", "pending"]
     comment: str = Field("", max_length=1000)
-    reviewer: str = Field("ux-lead", max_length=60)
+    reviewer: str = Field("", max_length=60)
 
 
-def require_token(x_run_token: str = Header("")):
-    """Guards endpoints that spend quota or change data, when RUN_TOKEN is set."""
-    expected = os.environ.get("RUN_TOKEN")
-    if expected and not secrets.compare_digest(x_run_token.encode(), expected.encode()):
-        raise HTTPException(401, "missing or wrong X-Run-Token header")
+def run_workspace(run: dict) -> str:
+    return run["request"].get("workspace_id") or "default"
 
 
-async def _run(request: Request, run_id: str) -> dict:
+async def _run(request: Request, run_id: str, who: Principal) -> dict:
     run = await request.app.state.store.get_run(run_id) if RUN_ID.fullmatch(run_id) else None
-    if not run:
+    if not run or run_workspace(run) != who.workspace_id:
         raise HTTPException(404, "run not found")
     return run
 
 
-async def _report(request: Request, run_id: str) -> dict:
-    await _run(request, run_id)
+async def _report(request: Request, run_id: str, who: Principal) -> dict:
+    await _run(request, run_id, who)
     store = request.app.state.store
     report = await store.get_report(run_id)
     if report is None:
         raise HTTPException(404, "no findings for this run yet")
-    return findings.apply_reviews(report, await store.get_reviews(run_id))
+    report = findings.apply_reviews(report, await store.get_reviews(run_id))
+    for f in report["findings"]:
+        f.setdefault("key", findings.engine.finding_key(f))
+    return report
+
+
+def shot_url(run_id: str, ref: str) -> str:
+    """A signed link: <img> tags cannot send the Authorization header."""
+    return security.sign(f"/screenshots/{run_id}/{ref}")
 
 
 def _view(run: dict) -> dict:
-    return {**{k: v for k, v in run.items() if k not in ("claimed_by", "heartbeat_at")}, "run_id": run["id"]}
+    return {**{k: v for k, v in run.items() if k != "claimed_by"}, "run_id": run["id"]}
 
 
 @router.get("/healthz")
@@ -68,67 +85,130 @@ def health():
 
 
 @router.get("/api/status")
-def status(request: Request):
-    gateway = request.app.state.gateway
+async def status(request: Request):
+    """Public health summary: no keys, URLs or connection strings."""
+    gateway, store = request.app.state.gateway, request.app.state.store
+    try:
+        await store.list_runs(1)
+        store_state = {"ok": True}
+    except Exception as e:
+        store_state = {"ok": False, "error": type(e).__name__}
+    last = worker.LAST_POLL
     return {
-        "store": type(request.app.state.store).__name__,
-        "llm_lanes": [{"name": l.name, "model": l.model} for l in gateway.available("decide")],
+        "store": type(store).__name__, "store_health": store_state,
+        "llm_lanes": [{"name": l.name, "model": l.model, "rpm": l.rpm, "vision": l.vision}
+                      for l in gateway.available("decide")],
         "token_required": bool(os.environ.get("RUN_TOKEN")),
+        "auth": {"signup": os.environ.get("ALLOW_SIGNUP", "1") == "1"},
+        "worker_enabled": os.environ.get("WORKER_ENABLED", "1") == "1",
+        "worker_last_poll_s": round(time.time() - last, 1) if last else None,
+        "shop_versions": [v for v in ("v1", "v2") if (config.SHOP / v).exists()],
+        "max_active_runs": MAX_ACTIVE_RUNS,
+        "limits": {"max_steps": 60, "step_timeout_ms": int(os.environ.get("STEP_TIMEOUT_MS", "8000")),
+                   "persona_timeout_s": int(os.environ.get("PERSONA_TIMEOUT_S", "600")),
+                   "run_timeout_s": int(os.environ.get("RUN_TIMEOUT_S", "1800")),
+                   "concurrent_participants": int(os.environ.get("MAX_CONCURRENT_PERSONAS", "1")),
+                   "feedback_window_ms": feedback_ms()},
+        "browser": {"viewport_width": [320, 1920], "viewport_height": [480, 1200], "zoom": [1.0, 3.0],
+                    "keyboard_only": True, "unsupported": ["screen reader", "touch", "slow network"]},
+        "external_targets": {"private_addresses_allowed": security.private_targets_allowed()},
+        "secret_key_configured": security.has_stable_key(),
     }
 
 
 @router.get("/api/personas")
-def personas():
+def personas(who: Principal = Depends(principal)):
     return list(config.personas().values())
 
 
-@router.get("/api/journeys")
-def journeys():
-    return list(config.journeys().values())
+async def _target(request: Request, who: Principal, body: StartRun, journey: dict) -> dict | None:
+    """Resolve the application environment and check it is reachable before spending any LLM quota."""
+    if not body.application_id:
+        if journey["application_id"] != "demo-shop":
+            raise HTTPException(400, "this journey belongs to an application; choose its environment")
+        if not (config.SHOP / body.version).exists():
+            raise HTTPException(400, f"demo shop {body.version} does not exist")
+        return None
+    app = await application(request, who, body.application_id)
+    if app["archived"]:
+        raise HTTPException(400, "this application is archived")
+    if journey["application_id"] != app["id"]:
+        raise HTTPException(400, "this journey does not belong to the chosen application")
+    env = next((e for e in app["environments"] if e["id"] == body.environment_id), None)
+    if not env:
+        raise HTTPException(400, "choose one of the application's environments")
+    if not VERSION.fullmatch(body.version):
+        raise HTTPException(400, "the application version may use letters, digits, '.', '_' and '-' only")
+    check = await security.preflight(f"{env['base_url']}/{journey['start_path']}")
+    if not check["ok"]:
+        raise HTTPException(400, f"preflight failed for {check['url']}: {check['reason']}. Nothing was run.")
+    return {"application_id": app["id"], "application_name": app["name"], "environment_id": env["id"],
+            "environment_name": env["name"], "base_url": env["base_url"], "preflight": check}
 
 
-@router.post("/api/runs", status_code=202, dependencies=[Depends(require_token)])
-async def start_run(body: StartRun, request: Request):
+@router.post("/api/runs", status_code=202)
+async def start_run(body: StartRun, request: Request, who: Principal = Depends(writer)):
+    store = request.app.state.store
     if body.twins and "personas" in body.model_fields_set:
         raise HTTPException(400, "give either personas or twins, not both")
+    ids = body.twins or body.personas
+    if len(set(ids)) != len(ids):
+        raise HTTPException(400, "each participant can be chosen only once")
     if body.twins and not all(RUN_ID.fullmatch(t) for t in body.twins):
         raise HTTPException(400, "invalid twin id")
     unknown = [] if body.twins else [p for p in body.personas if p not in config.personas()]
     if unknown:
         raise HTTPException(400, f"unknown personas: {', '.join(unknown)}")
-    if not (config.SHOP / body.version).exists():
-        raise HTTPException(400, f"demo shop {body.version} does not exist")
+    journey = await resolve_journey(request, who, body.journey)
+    if not journey["active"]:
+        raise HTTPException(400, "this journey is inactive; activate it first")
+    if body.project_id:
+        project = await store.get_record("project", body.project_id) if RUN_ID.fullmatch(body.project_id) else None
+        if not project or ws_of(project) != who.workspace_id:
+            raise HTTPException(400, "unknown project")
+        if project["archived"]:
+            raise HTTPException(400, "this project is archived; restore it before starting a run")
     if body.decider == "llm" and not request.app.state.gateway.available("decide"):
         raise HTTPException(400, "no LLM API key configured (GEMINI_API_KEY or GROQ_API_KEY)")
-    store = request.app.state.store
     if sum(r["status"] in ACTIVE for r in await store.list_runs()) >= MAX_ACTIVE_RUNS:
         raise HTTPException(429, "too many runs queued; wait for one to finish")
-    run_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{body.journey}-{body.version}-{secrets.token_hex(2)}"
-    request_data = body.model_dump(exclude={"twins", "use_history"})
-    request_data["personas"] = list(dict.fromkeys(body.personas))
+    target = await _target(request, who, body, journey)
+    safe_version = re.sub(r"[^A-Za-z0-9_-]", "_", body.version)
+    run_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{body.journey}-{safe_version}-{secrets.token_hex(2)}"[-80:]
+    request_data = body.model_dump(exclude={"twins", "use_history", "application_id", "environment_id"})
+    request_data.update(workspace_id=who.workspace_id, started_by=who.actor, journey_snapshot=journey,
+                        application_id=body.application_id)
+    if target:
+        request_data["target"] = target
     if body.twins:
-        ids = list(dict.fromkeys(body.twins))
         try:
-            snapshots = await snapshot_twins(store, ids, body.journey, body.use_history)
+            snapshots = await snapshot_twins(store, body.twins, body.journey, body.use_history, who.workspace_id)
         except UnknownTwin as e:
             raise HTTPException(400, str(e))
-        request_data.update(personas=ids, twins=ids, use_history=body.use_history, twin_snapshots=snapshots)
+        request_data.update(personas=body.twins, twins=body.twins, use_history=body.use_history,
+                            twin_snapshots=snapshots)
+    request_data["briefing"] = await knowledge.briefing(store, who.workspace_id, body.project_id,
+                                                        body.application_id, body.journey)
     await store.create_run({"id": run_id, "status": "queued", "request": request_data, "summary": [],
                             "finding_count": None, "error": None, "created_at": time.time(),
                             "claimed_by": None, "heartbeat_at": None, "finished_at": None})
+    await audit(store, who, "run.queued", f"run:{run_id}", f"{body.journey} {body.version} {body.decider}")
     return {"run_id": run_id, "status": "queued"}
 
 
 @router.get("/api/runs")
-async def list_runs(request: Request):
+async def list_runs(request: Request, project_id: str | None = None, who: Principal = Depends(principal)):
+    runs = await request.app.state.store.list_runs(1000)
+    mine = [r for r in runs if run_workspace(r) == who.workspace_id
+            and (not project_id or r["request"].get("project_id") == project_id)][:50 if not project_id else 1000]
     return [{**_view(r), "personas": [s["persona"] for s in r["summary"]],
              "completed": sum(s["outcome"] == "completed" for s in r["summary"]),
-             "findings": r["finding_count"]} for r in await request.app.state.store.list_runs()]
+             "findings": r["finding_count"]} for r in mine]
 
 
 @router.get("/api/runs/{run_id}")
-async def get_run(run_id: str, request: Request):
-    run = _view(await _run(request, run_id))
+async def get_run(run_id: str, request: Request, who: Principal = Depends(principal)):
+    run = _view(await _run(request, run_id, who))
     if run["status"] in ("running", "analyzing") or not run["summary"]:  # live progress per persona
         run["summary"] = [{"persona": p["persona"], "journey": p["journey"], "outcome": p["outcome"],
                            "reason": p["reason"], "steps": len(p["events"]), "duration_s": p["duration_s"]}
@@ -136,68 +216,167 @@ async def get_run(run_id: str, request: Request):
     return run
 
 
+@router.post("/api/runs/{run_id}/cancel")
+async def cancel_run(run_id: str, request: Request, who: Principal = Depends(writer)):
+    store = request.app.state.store
+    run = await _run(request, run_id, who)
+    if run["status"] == "queued":
+        await store.update_run(run_id, status="cancelled", finished_at=time.time(), cancel_requested=True)
+    elif run["status"] in ("running", "analyzing"):
+        await store.update_run(run_id, cancel_requested=True)
+    else:
+        raise HTTPException(409, f"the run is already {run['status']}")
+    await audit(store, who, "run.cancel_requested", f"run:{run_id}")
+    return {"run_id": run_id, "cancel_requested": True}
+
+
 @router.get("/api/runs/{run_id}/replay")
-async def replay(run_id: str, request: Request, persona: str | None = None):
+async def replay(run_id: str, request: Request, persona: str | None = None, who: Principal = Depends(principal)):
     """Step-by-step timeline per persona, with screenshot URLs. Works while the run is in progress."""
-    await _run(request, run_id)
+    await _run(request, run_id, who)
     out = []
     for p in await request.app.state.store.get_persona_runs(run_id):
         if persona and p["persona"] != persona:
             continue
+        network = p.get("network", [])
         for ev in p["events"]:
             for key in ("screenshot", "screenshot_after"):
                 if ev.get(key):
-                    ev[f"{key}_url"] = f"/screenshots/{run_id}/{p['persona']}/{ev[key]}"
-        out.append({k: p[k] for k in ("persona", "journey", "outcome", "reason", "steps", "duration_s", "events")})
+                    ev[f"{key}_url"] = shot_url(run_id, f"{p['persona']}/{ev[key]}")
+            ev["network_count"] = sum(n["step"] == ev["step"] and n["type"] == "request" for n in network)
+        out.append({**{k: p[k] for k in ("persona", "journey", "outcome", "reason", "steps", "duration_s", "events")},
+                    "console": p.get("console", []), "capture": p.get("capture"),
+                    "ground_truth": p.get("ground_truth"), "blocked_requests": p.get("blocked_requests", [])})
     return out
 
 
 @router.get("/screenshots/{run_id}/{persona_id}/{name}")
-async def screenshot(run_id: str, persona_id: str, name: str, request: Request):
+async def screenshot(run_id: str, persona_id: str, name: str, request: Request, exp: str | None = None,
+                     sig: str | None = None):
     if not (RUN_ID.fullmatch(run_id) and RUN_ID.fullmatch(persona_id) and SHOT.fullmatch(name)):
         raise HTTPException(404, "screenshot not found")
+    if not security.verify(f"/screenshots/{run_id}/{persona_id}/{name}", exp, sig):
+        who = await principal(request, request.headers.get("authorization", ""),
+                              request.headers.get("x-run-token", ""), request.headers.get("x-workspace", ""))
+        await _run(request, run_id, who)
     data = await request.app.state.store.get_screenshot(run_id, persona_id, name)
     if data is None:
         raise HTTPException(404, "screenshot not found")
-    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
 
-@router.get("/api/runs/{run_id}/findings")
-async def run_findings(run_id: str, request: Request, min_priority: float = 0, status: str | None = None):
-    report = await _report(request, run_id)
-    report["findings"] = [f for f in report["findings"]
-                          if f["priority"] >= min_priority and (not status or f["review_status"] == status)]
+def _with_links(run_id: str, report: dict) -> dict:
     for f in report["findings"]:
         for e in f["evidence"]:
             if e.get("screenshot"):
-                e["screenshot_url"] = f"/screenshots/{run_id}/{e['screenshot']}"
+                e["screenshot_url"] = shot_url(run_id, e["screenshot"])
     return report
 
 
+@router.get("/api/runs/{run_id}/findings")
+async def run_findings(run_id: str, request: Request, min_priority: float = 0, status: str | None = None,
+                       who: Principal = Depends(principal)):
+    report = _with_links(run_id, await _report(request, run_id, who))
+    report["findings"] = [f for f in report["findings"]
+                          if f["priority"] >= min_priority and (not status or f["review_status"] == status)]
+    return report
+
+
+@router.get("/api/findings")
+async def all_findings(request: Request, project_id: str | None = None, status: str | None = None,
+                       band: str | None = None, who: Principal = Depends(principal)):
+    """Findings across the 25 newest finished runs of the workspace (or one project)."""
+    store = request.app.state.store
+    runs = [r for r in await store.list_runs(1000) if run_workspace(r) == who.workspace_id and r["status"] == "done"
+            and (not project_id or r["request"].get("project_id") == project_id)][:25]
+
+    async def one(run):
+        report = await store.get_report(run["id"])
+        if not report:
+            return []
+        report = findings.apply_reviews(report, await store.get_reviews(run["id"]))
+        return [{**{k: f[k] for k in ("id", "title", "rule", "page", "category", "severity", "priority",
+                                      "priority_band", "review_status", "personas")},
+                 "key": f.get("key") or findings.engine.finding_key(f), "known_issue": f.get("known_issue"),
+                 "run_id": run["id"], "version": run["request"]["version"], "journey": run["request"]["journey"],
+                 "created_at": run["created_at"]} for f in report["findings"]]
+
+    rows = [f for group in await asyncio.gather(*(one(r) for r in runs)) for f in group]
+    return [f for f in rows if (not status or f["review_status"] == status) and (not band or f["priority_band"] == band)]
+
+
+@router.get("/api/runs/{run_id}/findings.csv", response_class=PlainTextResponse)
+async def run_findings_csv(run_id: str, request: Request, who: Principal = Depends(principal)):
+    report = await _report(request, run_id, who)
+    await audit(request.app.state.store, who, "export.csv", f"run:{run_id}", f"{len(report['findings'])} findings")
+    return PlainTextResponse(findings.render_csv(run_id, report), media_type="text/csv; charset=utf-8",
+                             headers={"Content-Disposition": f'attachment; filename="findings-{run_id}.csv"'})
+
+
+async def _markdown(request: Request, run_id: str, who: Principal) -> str:
+    store = request.app.state.store
+    report = await _report(request, run_id, who)
+    run = await _run(request, run_id, who)
+    record = await store.get_record("aggregation", run_id)
+    clusters = None
+    if record:
+        clusters = [aggregate.with_reviews(c, await store.get_record("cluster_review", c["id"]))
+                    for c in record["clusters"]]
+    return findings.render_md(run_id, report, run["summary"], run, await store.get_persona_runs(run_id), clusters)
+
+
 @router.get("/api/runs/{run_id}/report", response_class=PlainTextResponse)
-async def run_report(run_id: str, request: Request):
+async def run_report(run_id: str, request: Request, who: Principal = Depends(principal)):
     """Markdown report including the current review decisions."""
-    report = await _report(request, run_id)
-    summary = (await _run(request, run_id))["summary"]
-    return PlainTextResponse(findings.render_md(run_id, report, summary), media_type="text/markdown; charset=utf-8")
+    return PlainTextResponse(await _markdown(request, run_id, who), media_type="text/markdown; charset=utf-8")
 
 
-@router.patch("/api/runs/{run_id}/findings/{finding_id}/review", dependencies=[Depends(require_token)])
-async def review(run_id: str, finding_id: str, body: Review, request: Request):
-    report = await _report(request, run_id)
+@router.get("/api/runs/{run_id}/report.pdf")
+async def run_report_pdf(run_id: str, request: Request, who: Principal = Depends(principal)):
+    """The same content as the Markdown report, printed by the headless browser."""
+    from playwright.async_api import async_playwright
+
+    page_html = findings.render_html(await _markdown(request, run_id, who))
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(args=["--disable-dev-shm-usage", "--disable-gpu"])
+        try:
+            page = await browser.new_page()
+            await page.set_content(page_html, wait_until="load")
+            pdf = await page.pdf(format="A4", margin={"top": "16mm", "bottom": "16mm", "left": "14mm", "right": "14mm"},
+                                 display_header_footer=True, header_template="<span></span>",
+                                 footer_template="<div style='font-size:8px;width:100%;text-align:center'>"
+                                                 "<span class='pageNumber'></span> / <span class='totalPages'></span></div>")
+        finally:
+            await browser.close()
+    await audit(request.app.state.store, who, "export.pdf", f"run:{run_id}")
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="report-{run_id}.pdf"'})
+
+
+@router.patch("/api/runs/{run_id}/findings/{finding_id}/review")
+async def review(run_id: str, finding_id: str, body: Review, request: Request, who: Principal = Depends(writer)):
+    report = await _report(request, run_id, who)
     if finding_id not in {f["id"] for f in report["findings"]}:
         raise HTTPException(404, "finding not found")
-    saved = {**body.model_dump(), "at": time.time()}
-    await request.app.state.store.save_review(run_id, finding_id, saved)
+    if body.status == "rejected" and not body.comment.strip():
+        raise HTTPException(422, "a reason is required to reject a finding")
+    store = request.app.state.store
+    previous = (await store.get_reviews(run_id)).get(finding_id)
+    entry = {"status": body.status, "comment": body.comment.strip(), "reviewer": body.reviewer.strip() or who.name,
+             "reviewer_id": who.user_id, "at": time.time()}
+    saved = review_log.append(previous, entry)
+    await store.save_review(run_id, finding_id, saved)
+    await audit(store, who, f"finding.{body.status}", f"run:{run_id}/finding:{finding_id}", body.comment)
     return saved
 
 
 @router.get("/api/runs/{run_id}/metrics")
-async def metrics(run_id: str, request: Request):
-    f = (await _report(request, run_id))["findings"]
-    summary = (await _run(request, run_id))["summary"]
+async def metrics(run_id: str, request: Request, who: Principal = Depends(principal)):
+    f = (await _report(request, run_id, who))["findings"]
+    summary = (await _run(request, run_id, who))["summary"]
     reviewed = [x for x in f if x["review_status"] != "pending"]
     accepted = [x for x in reviewed if x["review_status"] == "accepted"]
+    persona_runs = await request.app.state.store.get_persona_runs(run_id)
     return {
         "personas": len(summary),
         "journey_completion_rate": round(100 * sum(s["outcome"] == "completed" for s in summary) / max(len(summary), 1)),
@@ -206,4 +385,64 @@ async def metrics(run_id: str, request: Request):
         "reviewed": len(reviewed),
         "finding_acceptance_rate": round(100 * len(accepted) / len(reviewed)) if reviewed else None,
         "evidence_backed_pct": round(100 * sum(bool(x["evidence"]) for x in f) / max(len(f), 1)),
+        "accessibility": findings.a11y_totals(persona_runs),
     }
+
+
+# --- network and interaction evidence (M14) ---
+
+async def _persona_runs(request, run_id, who, persona=None) -> list[dict]:
+    await _run(request, run_id, who)
+    return [p for p in await request.app.state.store.get_persona_runs(run_id) if not persona or p["persona"] == persona]
+
+
+def interactions(p: dict) -> list[dict]:
+    """Click/fill/navigation events with their timing and feedback; one group per step."""
+    out = []
+    for ev in p["events"]:
+        if ev.get("action") in (None, "invalid_decision"):
+            continue
+        out.append({"event_id": f"{p['persona']}-s{ev['step']}", "interaction_group_id": f"{p['persona']}-s{ev['step']}",
+                    "persona": p["persona"], "step": ev["step"], "event_type": ev["action"],
+                    "timestamp": ev.get("t_start") or ev.get("at"), "target_name": ev.get("target_name"),
+                    "page_url": ev["url"], "result": ev.get("result"), "feedback_ms": ev.get("feedback_ms"),
+                    "feedback_window_ms": ev.get("feedback_window_ms"), "control_after": ev.get("control_after"),
+                    "screenshot": ev.get("screenshot_after") or ev.get("screenshot")})
+    return out
+
+
+@router.get("/api/runs/{run_id}/network-events")
+async def network_events(run_id: str, request: Request, persona: str | None = None, step: int | None = None,
+                         who: Principal = Depends(principal)):
+    rows = [{**n, "persona": p["persona"]} for p in await _persona_runs(request, run_id, who, persona)
+            for n in p.get("network", []) if step is None or n["step"] == step]
+    return sorted(rows, key=lambda n: n["t"])
+
+
+@router.get("/api/runs/{run_id}/interaction-events")
+async def interaction_events(run_id: str, request: Request, persona: str | None = None,
+                             who: Principal = Depends(principal)):
+    return [i for p in await _persona_runs(request, run_id, who, persona) for i in interactions(p)]
+
+
+@router.get("/api/runs/{run_id}/interactions/{group_id}")
+async def interaction(run_id: str, group_id: str, request: Request, who: Principal = Depends(principal)):
+    """One click -> requests -> responses -> visible change sequence, in time order."""
+    persona, _, step = group_id.rpartition("-s")
+    if not step.isdigit():
+        raise HTTPException(404, "interaction not found")
+    for p in await _persona_runs(request, run_id, who, persona):
+        events = {i["step"]: i for i in interactions(p)}
+        if int(step) not in events:
+            break
+        click = events[int(step)]
+        sequence = ([{"kind": "action", "t": click["timestamp"], **click}]
+                    + [{"kind": "network", **n} for n in p.get("network", []) if n["step"] == int(step)]
+                    + [{"kind": "console", **c} for c in p.get("console", []) if c["step"] == int(step)])
+        if click["feedback_ms"] is not None and click["timestamp"]:
+            sequence.append({"kind": "visible_feedback", "t": click["timestamp"] + click["feedback_ms"],
+                             "note": f"page changed {click['feedback_ms']} ms after the action"})
+        sequence.sort(key=lambda e: e["t"] or 0)
+        return {"group_id": group_id, "persona": persona, "step": int(step), "sequence": sequence,
+                "screenshot_url": shot_url(run_id, f"{persona}/{click['screenshot']}") if click["screenshot"] else None}
+    raise HTTPException(404, "interaction not found")

@@ -44,3 +44,29 @@ to change a decision, add a new row that names the one it replaces.
 | 35 | 2026-11-28 | Impl | Added proposal and run-comparison endpoints beyond the brief's list | Required by the evolution and comparison features |
 | 36 | 2026-11-28 | Impl | No project or workspace tables | No tenancy exists; not needed for the demo |
 | 37 | 2026-11-28 | Impl | A twin may not report a blocker on a page it has not tried in this session; stronger history wording | In a live test, accepted history made the twin quit without trying |
+| 38 | 2026-11-28 | Team | Implement the v2 feature specification, backend and React frontend; plan in docs/IMPLEMENTATION_PLAN.md. This ends the wait for API approval before frontend work | Requested by the team |
+| 39 | 2026-11-28 | Impl | Frontend: React, TypeScript, Vite and react-router in `frontend/`; plain CSS, no UI or chart library | Spec stack; small bundle |
+| 40 | 2026-11-28 | Impl | Projects are JSON documents in one `records` table (replaces decision 36 for projects; workspaces still absent) | One table can also hold notes and clusters later |
+| 41 | 2026-11-28 | Impl | A spec "campaign" is a run with an optional project | No change to the run lifecycle or queue |
+| 42 | 2026-11-28 | Impl | Review decisions are appended to a history inside the review document; the API still accepts a rejection without a reason, the screen requires one | Keep audit history without a migration or breaking callers |
+| 43 | 2026-11-28 | Impl | Applications and custom journeys wait until URL safety checks exist | The runner only handles the demo shop; arbitrary URLs risk server-side request forgery |
+| 44 | 2026-11-28 | Impl | `demo-shop/v2` fixes the v1 flaws; v2 has no step-2 or step-4 checkout page | Real before/after comparison |
+| 45 | 2026-11-28 | Impl | Dashboard findings cover the 25 newest finished runs, analytics the 50 newest matching runs | Bound the reads per request; stated on screen |
+| 46 | 2026-11-28 | Team | Login and separate workspaces are required; testing external URLs is in scope | Answers to the open questions in docs/IMPLEMENTATION_PLAN.md |
+| 47 | 2026-11-28 | Impl | Own accounts: scrypt password hashes, random session tokens stored only as hashes (7 days), roles owner/member/viewer, single-use invitation codes; no external identity provider | Standard library only; works with local files and Supabase alike |
+| 48 | 2026-11-28 | Impl | The first account becomes owner of the `default` workspace, which holds data created before login existed; `RUN_TOKEN` stays as a service credential for that workspace (replaces decision 22's open reads) | Keeps existing data and scripts working |
+| 49 | 2026-11-28 | Impl | Every read endpoint now requires sign-in; screenshots use signed links valid for one hour | `<img>` tags cannot send a bearer token |
+| 50 | 2026-11-28 | Impl | Preset twins are copied per workspace (`<workspace>_<preset>`); the default workspace keeps the original ids | Twin evolution is per workspace; old ids unchanged |
+| 51 | 2026-11-28 | Impl | External targets: http/https only, no credentials in URLs, every DNS answer must be public, and every browser request (redirects, subresources) is re-checked by a route guard; `ALLOW_PRIVATE_TARGETS=1` only for local demos | Server-side request forgery |
+| 52 | 2026-11-28 | Impl | A run snapshots the journey definition and target; custom journeys are versioned records; preflight runs before queueing | Reproducibility; no LLM quota spent on a dead site |
+| 53 | 2026-11-28 | Impl | Success for custom journeys: URL contains + optional page text + optional CSS selector; no user-supplied JavaScript | Arbitrary scripts would run in our browser |
+| 54 | 2026-11-28 | Impl | Network evidence: Playwright events, document/xhr/fetch only, no headers, cookies or bodies, sensitive query values redacted; stored in the persona run record (no new tables) | Privacy; smallest change |
+| 55 | 2026-11-28 | Impl | After each click the page is watched for 1.2 s (FEEDBACK_WINDOW_MS) for a visible change | Needed to measure missing or late feedback |
+| 56 | 2026-11-28 | Impl | Demo shop v1 gets planted P8-P11 (unnamed button, unreachable coupon, no focus outline, slow double-submit); the demo backend counts orders per session for ground truth | Spec sections 8 and 15.8 |
+| 57 | 2026-11-28 | Impl | Mock decider waits once before giving up | v2 shows a progress state while the order is placed |
+| 58 | 2026-11-28 | Impl | Tester knowledge is one record kind (`knowledge`) with item types; reviews are read from reports, not copied; verified needs an absent-in run or explicit confirmation | Spec 15.2; HUMAN-09 |
+| 59 | 2026-11-28 | Impl | Briefing: at most 10 items and 1800 characters, handoffs first, built once at run creation and stored with the run | Bounded and auditable context |
+| 60 | 2026-11-28 | Impl | Clusters are deterministic (documented keys), with one optional LLM call per aggregation for mixed clusters; reuse when the input fingerprint is unchanged; reviews in separate records | AGG-10, AGG-13 |
+| 61 | 2026-11-28 | Impl | A rejection needs a reason in the API too (was screen-only, decision 42) | FIND-06 |
+| 62 | 2026-11-28 | Impl | PDF is printed from the Markdown report by headless Chromium; Jira tokens are encrypted with SECRET_KEY (HMAC-SHA256 stream cipher, encrypt-then-MAC) | No new dependencies |
+| 63 | 2026-11-28 | Impl | Run status `cancelled` (migration 004); cancelled runs keep their steps and produce no report | EXEC-12 |

@@ -224,3 +224,9 @@ __marimo__/
 
 # PersonaPilot run output
 backend/runs/
+
+# frontend
+node_modules/
+*.tsbuildinfo
+.env.local
+.env.*.local

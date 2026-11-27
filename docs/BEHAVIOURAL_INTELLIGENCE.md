@@ -187,6 +187,7 @@ Write endpoints need `X-Run-Token` when `RUN_TOKEN` is set. Errors: `400` invali
 | `GET /api/twins` | | list of twins with current profile |
 | `POST /api/twins` (token) | `{id?, profile}` | `201` twin |
 | `GET /api/twins/{id}` | | twin |
+| `PATCH /api/twins/{id}` (token) | `{profile, change_reason, expected_version}` | twin at the new version; `409` if stale |
 | `GET /api/twins/{id}/versions` | | versions, oldest first |
 | `GET /api/twins/{id}/history?status=&run_id=` | | observations with screenshot URLs |
 | `GET /api/twins/{id}/metrics` | | per-run metrics, newest first |
@@ -258,7 +259,7 @@ session is more accurate or better. Compare against `use_history: false` before 
 
 ## 12. Milestones
 
-M1 to M5 are implemented. M6 waits for the team to approve the API freeze.
+M1 to M6 are implemented. M7 is not done.
 
 | # | Milestone | Files | Depends on | Risk | Accepted when |
 |---|---|---|---|---|---|
@@ -267,5 +268,5 @@ M1 to M5 are implemented. M6 waits for the team to approve the API freeze.
 | M3 | Runs with twins and context | `behaviour/context.py`, `pipeline.py`, `deciders.py`, `routes.py`, `run_agent.py` | M2 | Prompt growth | Second run's prompt has accepted history only |
 | M4 | Validation and evolution | `behaviour/evolution.py`, `api/twins.py` | M3 | Reinforcement loop | Approval creates a version; stale approval refused |
 | M5 | Comparison and backend freeze | `behaviour/compare.py`, docs | M4 | | All tests pass; API frozen for review |
-| M6 | React frontend | `frontend/` | M5 and team approval | Scope; no project entities | Sections A to G over the frozen API |
+| M6 (built) | React frontend | `frontend/` | M5 and team approval | Scope; no project entities | Sections A to G over the frozen API |
 | M7 | Demonstration with 3 twins | script and fallback run | M6, migration applied, LLM quota | Quota (about 46 decisions per `buy` run) | Two sessions shown side by side |

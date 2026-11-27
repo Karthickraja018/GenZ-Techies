@@ -1,0 +1,231 @@
+import { useState, type FormEvent } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
+import { post } from "../api";
+import { useAction, useApi } from "../hooks";
+import type { Application, JourneyDef, Persona, Preflight, Project, Status, Twin } from "../types";
+import { Badge, Card, ErrorNote, Field, Load, Page, Tag } from "../ui";
+
+export default function NewRun() {
+  const [params] = useSearchParams();
+  const status = useApi<Status>("/api/status");
+  const journeys = useApi<JourneyDef[]>("/api/journeys");
+  const apps = useApi<Application[]>("/api/applications");
+  const personas = useApi<Persona[]>("/api/personas");
+  const twins = useApi<Twin[]>("/api/twins?status=active");
+  const projects = useApi<Project[]>("/api/projects");
+  const navigate = useNavigate();
+  const { busy, error, run } = useAction();
+  const check = useAction();
+
+  const [project, setProject] = useState(params.get("project") ?? "");
+  const [target, setTarget] = useState(params.get("application") ?? "demo-shop");
+  const [environment, setEnvironment] = useState("");
+  const [chosenJourney, setJourney] = useState("");
+  const [version, setVersion] = useState("v1");
+  const [appVersion, setAppVersion] = useState("");
+  const [chosenMode, setMode] = useState<"llm" | "mock">();
+  const [kind, setKind] = useState<"twins" | "personas">("twins");
+  const [selected, setSelected] = useState<string[]>(["first_time", "low_vision", "impatient"]);
+  const [useHistory, setUseHistory] = useState(true);
+  const [preflight, setPreflight] = useState<Preflight>();
+
+  const app = apps.data?.find((a) => a.id === target);
+  const env = app?.environments.find((e) => e.id === environment) ?? app?.environments[0];
+  const forTarget = (journeys.data ?? []).filter((j) => j.application_id === target);
+  const journey = forTarget.find((j) => j.id === chosenJourney) ?? forTarget.find((j) => j.id === "buy") ?? forTarget[0];
+  const llmReady = !!status.data?.llm_lanes.length;
+  const mode = chosenMode ?? (llmReady ? "llm" : "mock");
+  const options =
+    kind === "twins"
+      ? (twins.data ?? []).map((t) => ({ id: t.id, name: t.profile.name, note: `${t.profile.goals.primary} (version ${t.current_version})`, steps: t.profile.limits.max_steps }))
+      : (personas.data ?? []).map((p) => ({ id: p.id, name: p.name, note: p.goal_style, steps: 30 }));
+  // preset ids differ per workspace: match the default choices by their ending
+  const chosen = options.filter((o) => selected.some((s) => o.id === s || o.id.endsWith(`_${s}`))).map((o) => o.id);
+  const toggle = (id: string) => setSelected(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
+
+  // upper bound: every participant uses its whole step budget (one LLM decision per step)
+  const decisions = options.filter((o) => chosen.includes(o.id)).reduce((n, o) => n + Math.min(o.steps, journey?.max_steps ?? 60), 0);
+  const rpm = Math.max(1, ...(status.data?.llm_lanes.map((l) => l.rpm) ?? [10]));
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    run(async () => {
+      const external = target !== "demo-shop";
+      const body = {
+        journey: journey?.id,
+        version: external ? appVersion : version,
+        decider: mode,
+        project_id: project || null,
+        ...(external ? { application_id: target, environment_id: env?.id } : {}),
+        ...(kind === "twins" ? { twins: chosen, use_history: useHistory } : { personas: chosen }),
+      };
+      const created = await post<{ run_id: string }>("/api/runs", body);
+      navigate(`/runs/${created.run_id}`);
+    });
+  };
+
+  return (
+    <Page title="New test run" intro="Choose what to test and who tests it. Runs execute one at a time on the server.">
+      <Load from={status}>
+        {(s) => (
+          <>
+            {!s.worker_enabled && <p className="note warn">The server's worker is off, so a queued run waits for another worker to claim it.</p>}
+            <form onSubmit={submit}>
+              <div className="grid">
+                <Card title="What to test">
+                  <div className="form">
+                    <Field label="Project (optional)" hint="Project runs receive the project's tester notes and known issues before they start.">
+                      <select value={project} onChange={(e) => setProject(e.target.value)}>
+                        <option value="">No project</option>
+                        {projects.data?.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="Application">
+                      <select
+                        value={target}
+                        onChange={(e) => {
+                          setTarget(e.target.value);
+                          setJourney("");
+                          setEnvironment("");
+                          setPreflight(undefined);
+                        }}
+                      >
+                        <option value="demo-shop">Built-in demo shop</option>
+                        {apps.data?.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    {app ? (
+                      <>
+                        <Field label="Environment" hint={env?.base_url}>
+                          <select value={env?.id} onChange={(e) => (setEnvironment(e.target.value), setPreflight(undefined))}>
+                            {app.environments.map((x) => (
+                              <option key={x.id} value={x.id}>
+                                {x.name}
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
+                        <Field label="Application version or build" hint="Recorded with the run and used to compare versions.">
+                          <input required pattern="[A-Za-z0-9._\-]{1,40}" value={appVersion} onChange={(e) => setAppVersion(e.target.value)} />
+                        </Field>
+                      </>
+                    ) : (
+                      <Field label="Demo shop version" hint="v1 has planted problems; v2 is the corrected version.">
+                        <select value={version} onChange={(e) => setVersion(e.target.value)}>
+                          {s.shop_versions.map((v) => (
+                            <option key={v} value={v}>
+                              {v}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                    )}
+                    <Field label="Journey" hint={journey?.goal}>
+                      <select value={journey?.id ?? ""} onChange={(e) => setJourney(e.target.value)}>
+                        {forTarget.length === 0 && <option value="">No active journey for this application</option>}
+                        {forTarget.map((j) => (
+                          <option key={j.id} value={j.id}>
+                            {j.name}
+                            {j.source === "custom" ? ` (version ${j.version})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    {app && forTarget.length === 0 && (
+                      <p>
+                        <Link to={`/journeys/new?application=${app.id}`}>Create a journey for {app.name}</Link>
+                      </p>
+                    )}
+                    {app && env && journey && (
+                      <div className="row">
+                        <button
+                          type="button"
+                          className="button"
+                          disabled={check.busy}
+                          onClick={() => check.run(async () => setPreflight(await post<Preflight>(`/api/applications/${app.id}/environments/${env.id}/check?path=${encodeURIComponent(journey.start_path)}`)))}
+                        >
+                          Check the start page
+                        </button>
+                        {preflight && (
+                          <span role="status">
+                            <Badge value={preflight.ok ? "done" : "failed"} label={preflight.ok ? `reachable (${preflight.ms} ms)` : "not reachable"} /> {preflight.reason}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    <ErrorNote message={check.error} />
+                    <fieldset>
+                      <legend>Who decides each action</legend>
+                      <label className="check">
+                        <input type="radio" name="mode" checked={mode === "llm"} disabled={!llmReady} onChange={() => setMode("llm")} />
+                        LLM {llmReady ? `(${s.llm_lanes.map((l) => l.model).join(", ")})` : "(unavailable: no API key on the server)"}
+                      </label>
+                      <label className="check">
+                        <input type="radio" name="mode" checked={mode === "mock"} onChange={() => setMode("mock")} />
+                        Mock script (no quota used; behaviour is fixed, so it says nothing about a persona)
+                      </label>
+                      {mode === "llm" && (
+                        <p className="muted small">
+                          Up to {decisions} LLM decisions; at {rpm} requests a minute that is up to {Math.ceil(decisions / rpm)} minutes. Usually fewer.
+                          Free-tier limits can stop a run before it finishes.
+                        </p>
+                      )}
+                    </fieldset>
+                  </div>
+                </Card>
+
+                <Card title="Who tests it" aside={<Link to="/twins">Manage twins</Link>}>
+                  <div className="form">
+                    <fieldset>
+                      <legend>Participant type</legend>
+                      <label className="check">
+                        <input type="radio" name="kind" checked={kind === "twins"} onChange={() => setKind("twins")} />
+                        Digital twins (versioned, history is recorded)
+                      </label>
+                      <label className="check">
+                        <input type="radio" name="kind" checked={kind === "personas"} onChange={() => setKind("personas")} />
+                        Preset personas (no history)
+                      </label>
+                    </fieldset>
+                    <fieldset>
+                      <legend>Participants ({chosen.length} selected, 8 at most)</legend>
+                      <ErrorNote message={kind === "twins" ? twins.error : personas.error} />
+                      {options.map((o) => (
+                        <label className="check pick" key={o.id}>
+                          <input type="checkbox" checked={chosen.includes(o.id)} onChange={() => toggle(o.id)} />
+                          <span>
+                            <strong>{o.name}</strong> <Tag>{o.id}</Tag>
+                            <span className="muted small block">{o.note}</span>
+                          </span>
+                        </label>
+                      ))}
+                    </fieldset>
+                    {chosen.length < 3 && <p className="note warn">The demo requirement is at least 3 participants.</p>}
+                    {kind === "twins" && (
+                      <label className="check">
+                        <input type="checkbox" checked={useHistory} onChange={(e) => setUseHistory(e.target.checked)} />
+                        Give twins their accepted history (turn off for a baseline run)
+                      </label>
+                    )}
+                  </div>
+                </Card>
+              </div>
+              <ErrorNote message={error} />
+              <button className="button primary" disabled={busy || !journey || chosen.length < 1 || chosen.length > 8}>
+                {busy ? "Checking and queueing..." : "Start run"}
+              </button>
+            </form>
+          </>
+        )}
+      </Load>
+    </Page>
+  );
+}

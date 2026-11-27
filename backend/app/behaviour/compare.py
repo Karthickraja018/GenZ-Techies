@@ -10,6 +10,16 @@ async def compare(store: Store, a: dict, b: dict) -> dict:
     warnings = [f"{label} differs: {a['request'].get(key)} vs {b['request'].get(key)}"
                 for key, label in (("journey", "journey"), ("decider", "decider"), ("version", "shop version"))
                 if a["request"].get(key) != b["request"].get(key)]
+    ta, tb = ((run["request"].get("target") or {}).get("base_url", "built-in demo shop") for run in (a, b))
+    if ta != tb:
+        warnings.append(f"target differs: {ta} vs {tb}")
+    ja, jb = ((run["request"].get("journey_snapshot") or {}).get("version", 1) for run in (a, b))
+    if ja != jb:
+        warnings.append(f"journey definition differs: version {ja} vs {jb}")
+    for pid in sorted(set(a["request"].get("twin_snapshots") or {}) & set(b["request"].get("twin_snapshots") or {})):
+        va, vb = (run["request"]["twin_snapshots"][pid]["persona"]["twin"]["version"] for run in (a, b))
+        if va != vb:
+            warnings.append(f"twin {pid} profile differs: version {va} vs {vb}")
     sa, sb = ({s["persona"]: s for s in run["summary"]} for run in (a, b))
     shared = sorted(set(sa) & set(sb))
     if set(sa) != set(sb):

@@ -9,12 +9,14 @@ import argparse
 import asyncio
 import functools
 import http.server
+import json
 import logging
 import secrets
 import threading
 import time
+import urllib.parse
 
-from app import config
+from app import config, demo_api
 from app.llm import Gateway
 from app.pipeline import execute_run
 from app.runs import UnknownTwin, snapshot_twins
@@ -22,8 +24,39 @@ from app.store import make_store
 
 
 class _Quiet(http.server.SimpleHTTPRequestHandler):
+    """Static demo shop plus its order endpoint (app/demo_api.py), like the API server provides."""
+
     def log_message(self, *args):
         pass
+
+    def do_GET(self):
+        if self.path.startswith("/demo-api/orders"):
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            return self._json(demo_api.BOOK.count(query.get("session", [""])[0]))
+        return super().do_GET()
+
+    def do_POST(self):
+        if not self.path.startswith("/demo-api/orders"):
+            return self.send_error(404)
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except ValueError:
+            body = {}
+        reply, delay = demo_api.handle_post(self.headers.get("X-PP-Session", ""), body if isinstance(body, dict) else {})
+        time.sleep(delay)
+        self._json(reply)
+
+    def _json(self, data):
+        raw = json.dumps(data).encode()
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+        except ConnectionError:  # the browser navigated away before the slow reply: normal for this demo
+            pass
 
 
 def serve_shop() -> str:

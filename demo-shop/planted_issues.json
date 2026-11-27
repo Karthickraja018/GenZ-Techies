@@ -1,9 +1,68 @@
 [
- {"id":"P1","page":"register.html","persona":"first-time","issue":"CTA labelled 'Proceed' is unclear; 'Contact'/'Secret' labels are vague"},
- {"id":"P2","page":"register.html","persona":"first-time","issue":"Inputs have no <label>; error 'Something went wrong' does not name the field"},
- {"id":"P3","page":"index.html/product.html","persona":"low-vision","issue":"Tiny, low-contrast price/description/nav text"},
- {"id":"P4","page":"product.html","persona":"first-time","issue":"'+' add button is ambiguous and gives no confirmation"},
- {"id":"P5","page":"checkout1-4","persona":"impatient","issue":"4 checkout steps, address asked twice, needless review step"},
- {"id":"P6","page":"checkout1.html","persona":"first-time","issue":"Error 'Invalid input.' does not identify the field"},
- {"id":"P7","page":"all","persona":"low-vision","issue":"Small click targets (11px buttons)"}
+ {
+  "id": "P1",
+  "page": "register.html",
+  "persona": "first-time",
+  "issue": "CTA labelled 'Proceed' is unclear; 'Contact'/'Secret' labels are vague"
+ },
+ {
+  "id": "P2",
+  "page": "register.html",
+  "persona": "first-time",
+  "issue": "Inputs have no <label>; error 'Something went wrong' does not name the field"
+ },
+ {
+  "id": "P3",
+  "page": "index.html/product.html",
+  "persona": "low-vision",
+  "issue": "Tiny, low-contrast price/description/nav text"
+ },
+ {
+  "id": "P4",
+  "page": "product.html",
+  "persona": "first-time",
+  "issue": "'+' add button is ambiguous and gives no confirmation"
+ },
+ {
+  "id": "P5",
+  "page": "checkout1-4",
+  "persona": "impatient",
+  "issue": "4 checkout steps, address asked twice, needless review step"
+ },
+ {
+  "id": "P6",
+  "page": "checkout1.html",
+  "persona": "first-time",
+  "issue": "Error 'Invalid input.' does not identify the field"
+ },
+ {
+  "id": "P7",
+  "page": "all",
+  "persona": "low-vision",
+  "issue": "Small click targets (11px buttons)"
+ },
+ {
+  "id": "P8",
+  "page": "product.html",
+  "persona": "low-vision",
+  "issue": "Icon-only button has no accessible name"
+ },
+ {
+  "id": "P9",
+  "page": "cart.html",
+  "persona": "low-vision",
+  "issue": "'Apply coupon' is a clickable div that the keyboard cannot reach"
+ },
+ {
+  "id": "P10",
+  "page": "all",
+  "persona": "low-vision",
+  "issue": "Buttons remove the keyboard focus outline"
+ },
+ {
+  "id": "P11",
+  "page": "checkout4.html",
+  "persona": "all",
+  "issue": "Order submit is slow (2.5 s), stays enabled and shows no progress; repeated clicks create duplicate orders"
+ }
 ]

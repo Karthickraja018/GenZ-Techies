@@ -1,12 +1,19 @@
-"""Execute one claimed run: personas -> findings -> report, persisting progress as it happens."""
+"""Execute one claimed run: participants -> findings -> knowledge links -> clusters, persisting progress.
+
+The run request is a frozen snapshot: participants (twin versions), journey definition, target URL and
+the pre-run briefing. External targets get a request guard that blocks private addresses on every
+request, including redirects. A cancel request stops future actions and keeps recorded evidence.
+"""
 import asyncio
 import logging
 import os
 import time
+from urllib.parse import urlsplit
 
+import httpx
 from playwright.async_api import async_playwright
 
-from . import config, findings
+from . import aggregate, config, findings, knowledge, security
 from .agent.agent import run_persona
 from .agent.deciders import LLMDecider, MockDecider
 from .behaviour import memory
@@ -27,9 +34,28 @@ async def _heartbeat(store: Store, run_id: str):
             log.warning("heartbeat failed: %s", e)
 
 
-async def _run_personas(store, run_id, personas, journey, decider, base_url) -> list[dict]:
+async def _ground_truth(base_url: str, session: str) -> dict | None:
+    """Demo shop only: how many orders did the server record for this participant?"""
+    parts = urlsplit(base_url)
+    try:
+        async with httpx.AsyncClient(timeout=5) as client:
+            resp = await client.get(f"{parts.scheme}://{parts.netloc}/demo-api/orders", params={"session": session})
+            resp.raise_for_status()
+            return {"orders": resp.json()["count"], "source": "demo backend order count", "session": session}
+    except Exception as e:
+        log.warning("ground truth unavailable: %s", e)
+        return None
+
+
+async def _run_personas(store, run, personas, journey, decider, base_url, external: bool) -> list[dict]:
+    run_id = run["id"]
     # one persona at a time by default: the Render free plan has 512 MB of RAM
     slots = asyncio.Semaphore(max(1, int(os.environ.get("MAX_CONCURRENT_PERSONAS", "1"))))
+    guard = security.HostGuard() if external else None
+
+    async def cancelled() -> bool:
+        current = await store.get_run(run_id)
+        return bool(current and current.get("cancel_requested"))
 
     async with async_playwright() as p:
         browser = await p.chromium.launch(args=BROWSER_ARGS)
@@ -39,6 +65,11 @@ async def _run_personas(store, run_id, personas, journey, decider, base_url) -> 
                 pid = persona["id"]
                 base = {"persona": pid, "journey": journey["id"], "snapshot": persona,
                         "outcome": None, "reason": "", "steps": 0, "duration_s": 0, "a11y": {}}
+                if await cancelled():
+                    result = {**base, "outcome": "error", "reason": "run cancelled before this participant started",
+                              "events": []}
+                    await store.save_persona_run(run_id, result)
+                    return result
                 await store.save_persona_run(run_id, base)
 
                 async def save_shot(name, data):
@@ -47,7 +78,18 @@ async def _run_personas(store, run_id, personas, journey, decider, base_url) -> 
                 async def on_step(event):
                     await store.add_step(run_id, pid, event)
 
-                result = await run_persona(browser, persona, journey, decider, base_url, save_shot, on_step)
+                session = f"{run_id}.{pid}"
+                options = {"should_stop": cancelled}
+                if guard:
+                    options["guard"] = guard.allows
+                else:
+                    options["headers"] = {"X-PP-Session": session}  # only ever sent to our own demo shop
+                result = await run_persona(browser, persona, journey, decider, base_url, save_shot, on_step,
+                                           options=options)
+                if guard and guard.blocked:
+                    result["blocked_requests"] = guard.blocked[:20]
+                if not external:
+                    result["ground_truth"] = await _ground_truth(base_url, session)
                 await store.save_persona_run(run_id, {**base, **result})
                 return result
 
@@ -61,23 +103,34 @@ async def _run_personas(store, run_id, personas, journey, decider, base_url) -> 
     return done
 
 
+def journey_of(req: dict) -> dict:
+    return req.get("journey_snapshot") or config.journeys()[req["journey"]]
+
+
 async def execute_run(store: Store, run: dict, gateway, base_url: str) -> None:
-    """Never raises: failures are written to the run record."""
+    """Never raises: failures are written to the run record. `base_url` is used for built-in targets."""
     run_id, req = run["id"], run["request"]
     beat = asyncio.create_task(_heartbeat(store, run_id))
     try:
-        journey = config.journeys()[req["journey"]]
+        journey = journey_of(req)
+        target = req.get("target")
         snapshots = req.get("twin_snapshots")
+        brief = req.get("briefing")
         if snapshots:  # frozen when the run was created
             personas = [{**snapshots[i]["persona"], "history_context": snapshots[i]["context"]} for i in req["twins"]]
         else:
             library = config.personas()
             personas = [library[i] for i in req["personas"]]
+        personas = [{**p, "briefing": brief} if brief and brief.get("text") else p for p in personas]
         decider = MockDecider() if req["decider"] == "mock" else LLMDecider(gateway)
         results = await asyncio.wait_for(
-            _run_personas(store, run_id, personas, journey, decider, base_url),
+            _run_personas(store, run, personas, journey, decider, target["base_url"] if target else base_url,
+                          external=bool(target)),
             timeout=float(os.environ.get("RUN_TIMEOUT_S", "1800")))
         summary = [{k: r[k] for k in SUMMARY_KEYS} for r in results]
+        if (await store.get_run(run_id) or {}).get("cancel_requested"):
+            await store.update_run(run_id, status="cancelled", summary=summary, finished_at=time.time())
+            return
         await store.update_run(run_id, status="analyzing", summary=summary, heartbeat_at=time.time())
 
         if all(r["outcome"] == "error" for r in results):
@@ -87,9 +140,19 @@ async def execute_run(store: Store, run: dict, gateway, base_url: str) -> None:
                 await memory.record_run(store, run, results, journey)
             except Exception:
                 log.exception("behaviour processing failed for run %s", run_id)
-        report = await findings.build(results, config.journeys(),
+        report = await findings.build(results, {journey["id"]: journey},
                                       gateway=None if req["decider"] == "mock" else gateway)
+        try:
+            report["knowledge"] = await knowledge.link_findings(store, run, report)
+        except Exception:
+            log.exception("knowledge linking failed for run %s", run_id)
         await store.save_report(run_id, report)
+        await store.update_run(run_id, summary=summary)
+        try:
+            done_run = {**run, "summary": summary}
+            await aggregate.aggregate(store, done_run, report, None if req["decider"] == "mock" else gateway)
+        except Exception:
+            log.exception("aggregation failed for run %s", run_id)
         await store.update_run(run_id, status="done", finding_count=report["total_findings"], finished_at=time.time())
     except Exception as e:
         log.exception("run %s failed", run_id)

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TrailMart - Shipping</title>
+<link rel="stylesheet" href="style.css"><script src="app.js"></script></head>
+<body><main>
+<h1>Shipping address</h1>
+<p>Step 1 of 2. This address is also used for billing.</p>
+<div id="e" role="alert"></div>
+<form id="f" novalidate>
+<label for="a">Street address</label>
+<input id="a" autocomplete="street-address" required>
+<label for="c">City</label>
+<input id="c" autocomplete="address-level2" required>
+<label for="z">ZIP code</label>
+<input id="z" autocomplete="postal-code" inputmode="numeric" required>
+<button class="btn" type="submit">Continue to payment</button>
+</form>
+</main>
+<script>
+f.onsubmit=ev=>{ev.preventDefault();
+ const missing=[[a,'street address'],[c,'city'],[z,'ZIP code']].filter(([i])=>{const empty=!i.value.trim();i.setAttribute('aria-invalid',empty);return empty});
+ if(missing.length){e.innerHTML=`<div class="err">Enter your ${missing.map(m=>m[1]).join(', ')}.</div>`;missing[0][0].focus();return}
+ set('ship',{a:a.value,c:c.value,z:z.value});location.href='checkout3.html'};
+</script></body></html>

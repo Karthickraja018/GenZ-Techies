@@ -1,0 +1,297 @@
+import { useState } from "react";
+import { Link, useParams } from "react-router";
+import { download, getText, post } from "../api";
+import { useAction, useApi } from "../hooks";
+import { useSession } from "../session";
+import type { Briefing, FindingsReport, Project, Run, RunMetrics } from "../types";
+import { Badge, Card, Empty, ErrorNote, isActive, Load, Page, Stat, Table, Tag, when, words } from "../ui";
+
+type Metrics = RunMetrics & {
+  accessibility: { failed: string[]; passed: string[]; inconclusive: string[]; pages_scanned: number; keyboard_walk: string };
+};
+type FullRun = Run & {
+  cancel_requested?: boolean;
+  heartbeat_at?: number | null;
+  request: Run["request"] & {
+    target?: { application_name: string; environment_name: string; base_url: string; preflight: { status: number; ms: number } };
+    journey_snapshot?: { name: string; version: number; source: string };
+    started_by?: { name: string };
+  };
+};
+
+export default function RunDetail() {
+  const { runId } = useParams();
+  const { canWrite } = useSession();
+  const run = useApi<FullRun>(`/api/runs/${runId}`, (r) => !r || isActive(r.status));
+  const done = run.data?.status === "done";
+  const metrics = useApi<Metrics>(done ? `/api/runs/${runId}/metrics` : null);
+  const briefing = useApi<Briefing>(`/api/runs/${runId}/briefing`);
+  const project = useApi<Project>(run.data?.request.project_id ? `/api/projects/${run.data.request.project_id}` : null);
+  const [report, setReport] = useState<string>();
+  const action = useAction();
+
+  return (
+    <Page
+      title={run.data ? `${run.data.request.journey_snapshot?.name ?? words(run.data.request.journey)} on ${run.data.request.version}` : "Run"}
+      intro={runId}
+      actions={
+        run.data && (
+          <>
+            {canWrite && isActive(run.data.status) && !run.data.cancel_requested && (
+              <button className="button" disabled={action.busy} onClick={() => action.run(async () => (await post(`/api/runs/${runId}/cancel`), run.reload()))}>
+                Cancel run
+              </button>
+            )}
+            <Link className="button" to={`/runs/${runId}/replay`}>
+              Replay
+            </Link>
+            {done && (
+              <>
+                <Link className="button primary" to={`/runs/${runId}/findings`}>
+                  Review findings
+                </Link>
+                <Link className="button" to={`/runs/${runId}/clusters`}>
+                  Common issues
+                </Link>
+                <Link className="button" to={`/compare?a=${runId}`}>
+                  Compare
+                </Link>
+              </>
+            )}
+          </>
+        )
+      }
+    >
+      <Load from={run}>
+        {(r) => {
+          const waiting = r.request.personas.filter((p) => !r.summary.some((s) => s.persona === p));
+          const target = r.request.target;
+          return (
+            <>
+              <Card title="Progress" aside={<Badge value={r.status} />}>
+                <p role="status">
+                  {r.status === "queued" && "Waiting for the worker. Runs execute one at a time."}
+                  {r.status === "running" &&
+                    (r.cancel_requested ? "Cancelling: stopping after the current action." : "Participants are using the application. This page refreshes every 2 seconds.")}
+                  {r.status === "analyzing" && "Participants have finished. Findings are being written."}
+                  {r.status === "done" && `Finished ${when(r.finished_at)}.`}
+                  {r.status === "failed" && `Failed ${when(r.finished_at)}. Steps recorded before the failure are kept.`}
+                  {r.status === "cancelled" && `Cancelled ${when(r.finished_at)}. Steps recorded before cancelling are kept.`}
+                </p>
+                <ErrorNote message={r.error ?? undefined} />
+                <ErrorNote message={action.error} />
+                <dl className="facts">
+                  <dt>Created</dt>
+                  <dd>
+                    {when(r.created_at)}
+                    {r.request.started_by && ` by ${r.request.started_by.name}`}
+                  </dd>
+                  {isActive(r.status) && r.heartbeat_at && (
+                    <>
+                      <dt>Last heartbeat</dt>
+                      <dd>{when(r.heartbeat_at)}</dd>
+                    </>
+                  )}
+                  <dt>Project</dt>
+                  <dd>{r.request.project_id ? <Link to={`/projects/${r.request.project_id}`}>{project.data?.name ?? r.request.project_id}</Link> : "-"}</dd>
+                  <dt>Application</dt>
+                  <dd>
+                    {target ? (
+                      <>
+                        {target.application_name}, {target.environment_name} (<code>{target.base_url}</code>), version {r.request.version}. Start page
+                        answered HTTP {target.preflight.status} in {target.preflight.ms} ms before the run.
+                      </>
+                    ) : (
+                      `Built-in demo shop ${r.request.version}`
+                    )}
+                  </dd>
+                  <dt>Journey</dt>
+                  <dd>
+                    {r.request.journey_snapshot?.name ?? r.request.journey}
+                    {r.request.journey_snapshot?.source === "custom" && `, definition version ${r.request.journey_snapshot.version}`}
+                  </dd>
+                  <dt>Decisions by</dt>
+                  <dd>{r.request.decider === "mock" ? "Mock script (fixed behaviour)" : "LLM"}</dd>
+                  {r.request.twins && (
+                    <>
+                      <dt>Behaviour history</dt>
+                      <dd>{r.request.use_history ? "Accepted history offered" : "Disabled (baseline)"}</dd>
+                    </>
+                  )}
+                </dl>
+              </Card>
+
+              <Card title="Participants">
+                <Table label="Participants" head={["Participant", "Outcome", "Steps", "Duration", "Reason", "Evidence"]}>
+                  {r.summary.map((s) => {
+                    const snapshot = r.request.twin_snapshots?.[s.persona];
+                    return (
+                      <tr key={s.persona}>
+                        <td>
+                          {snapshot ? <Link to={`/twins/${s.persona}`}>{snapshot.persona.name}</Link> : s.persona}
+                          {snapshot && (
+                            <div className="muted small">
+                              version {snapshot.persona.twin.version}, {snapshot.context?.patterns.length ?? 0} history patterns
+                              {snapshot.history_status === "unavailable" && " (history unavailable)"}
+                            </div>
+                          )}
+                        </td>
+                        <td>{s.outcome ? <Badge value={s.outcome} /> : <Badge value="running" />}</td>
+                        <td className="num">{s.steps}</td>
+                        <td className="num">{s.outcome ? `${s.duration_s} s` : "-"}</td>
+                        <td>{s.reason || "-"}</td>
+                        <td>
+                          <Link to={`/runs/${runId}/replay?persona=${s.persona}`}>Replay</Link>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {isActive(r.status) &&
+                    waiting.map((p) => (
+                      <tr key={p}>
+                        <td>{p}</td>
+                        <td>
+                          <Badge value="queued" label="not started" />
+                        </td>
+                        <td colSpan={4} />
+                      </tr>
+                    ))}
+                </Table>
+                {!isActive(r.status) && r.summary.length === 0 && <Empty>No participant results were recorded.</Empty>}
+              </Card>
+
+              <Load from={briefing}>
+                {(b) =>
+                  b.items.length > 0 ? (
+                    <Card title="Briefing given to the participants" aside={<Tag>{b.chars} characters</Tag>}>
+                      <p className="muted small">
+                        Built from the project's knowledge before the run started. Participants are told to check it against the current screen.
+                        {r.request.decider === "mock" && " Mock decisions do not read it."}
+                      </p>
+                      <ul className="list">
+                        {b.items.map((i) => (
+                          <li key={i.id}>
+                            <Tag>{words(i.kind)}</Tag>
+                            <Link to={i.run_id ? `/runs/${i.run_id}/findings?finding=${i.finding_id}` : `/knowledge/${i.id}`}>{i.title}</Link>
+                            <span className="muted small">
+                              {i.status}, {words(i.source_type)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </Card>
+                  ) : null
+                }
+              </Load>
+
+              {done && (
+                <>
+                  <Load from={metrics}>
+                    {(m) => (
+                      <>
+                        <div className="stats">
+                          <Stat label="Journey completion" value={`${m.journey_completion_rate}%`} hint={`${m.personas} participants`} />
+                          <Stat label="Findings" value={m.total_findings} to={`/runs/${runId}/findings`} />
+                          <Stat label="Reviewed" value={`${m.reviewed} of ${m.total_findings}`} />
+                          <Stat label="Accepted of reviewed" value={m.finding_acceptance_rate === null ? "n/a" : `${m.finding_acceptance_rate}%`} />
+                        </div>
+                        <Card title="Accessibility checks">
+                          <p>
+                            {m.accessibility.pages_scanned} pages scanned: {m.accessibility.failed.length} automated rules failed,{" "}
+                            {m.accessibility.passed.length} passed, {m.accessibility.inconclusive.length} inconclusive (need a person). Keyboard walk:{" "}
+                            {m.accessibility.keyboard_walk}.
+                          </p>
+                          <details>
+                            <summary>Rule names</summary>
+                            <p>Failed: {m.accessibility.failed.join(", ") || "none"}</p>
+                            <p>Inconclusive: {m.accessibility.inconclusive.join(", ") || "none"}</p>
+                            <p className="muted small">Passed: {m.accessibility.passed.join(", ") || "none"}</p>
+                          </details>
+                          <p className="muted small">Automated checks find some barriers; they do not show WCAG conformance.</p>
+                        </Card>
+                      </>
+                    )}
+                  </Load>
+                  <Card title="Report and export">
+                    <div className="row">
+                      <button className="button" disabled={action.busy} onClick={() => action.run(async () => setReport(report ? undefined : await getText(`/api/runs/${runId}/report`)))}>
+                        {report ? "Hide report" : "View report"}
+                      </button>
+                      <button className="button" disabled={action.busy} onClick={() => action.run(() => download(`/api/runs/${runId}/report`, `report-${runId}.md`))}>
+                        Download Markdown
+                      </button>
+                      <button className="button" disabled={action.busy} onClick={() => action.run(() => download(`/api/runs/${runId}/report.pdf`, `report-${runId}.pdf`))}>
+                        Download PDF
+                      </button>
+                      <button className="button" disabled={action.busy} onClick={() => action.run(() => download(`/api/runs/${runId}/findings.csv`, `findings-${runId}.csv`))}>
+                        Download CSV
+                      </button>
+                    </div>
+                    <p className="muted small">Reports include current review decisions. Exports are recorded in the activity log.</p>
+                    {report && <pre className="report">{report}</pre>}
+                  </Card>
+                  {canWrite && <JiraExport runId={runId!} />}
+                </>
+              )}
+            </>
+          );
+        }}
+      </Load>
+    </Page>
+  );
+}
+
+function JiraExport({ runId }: { runId: string }) {
+  const jira = useApi<{ configured: boolean; project_key?: string }>("/api/integrations/jira");
+  const report = useApi<FindingsReport>(`/api/runs/${runId}/findings?status=accepted`);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [result, setResult] = useState<{ results: { finding_id: string; ok: boolean; key?: string; url?: string; error?: string }[] }>();
+  const { busy, error, run } = useAction();
+  return (
+    <Card title="Export accepted findings to Jira">
+      {!jira.data?.configured ? (
+        <p className="muted">Jira is not connected. A workspace owner can connect it under Settings.</p>
+      ) : (
+        <Load from={report}>
+          {(r) =>
+            r.findings.length === 0 ? (
+              <Empty>Accept findings first; only accepted findings can be exported.</Empty>
+            ) : (
+              <>
+                <fieldset>
+                  <legend>Accepted findings</legend>
+                  {r.findings.map((f) => (
+                    <label className="check" key={f.id}>
+                      <input type="checkbox" checked={picked.includes(f.id)} onChange={() => setPicked((p) => (p.includes(f.id) ? p.filter((x) => x !== f.id) : [...p, f.id]))} />
+                      {f.id}: {f.title}
+                    </label>
+                  ))}
+                </fieldset>
+                <button className="button" disabled={busy || !picked.length} onClick={() => run(async () => setResult(await post(`/api/runs/${runId}/jira`, { finding_ids: picked })))}>
+                  Create {picked.length} Jira issue(s) in {jira.data?.project_key}
+                </button>
+                <ErrorNote message={error} />
+                {result && (
+                  <ul className="list" role="status">
+                    {result.results.map((x) => (
+                      <li key={x.finding_id}>
+                        <Badge value={x.ok ? "done" : "failed"} label={x.ok ? "created" : "failed"} /> {x.finding_id}:{" "}
+                        {x.ok ? (
+                          <a href={x.url} target="_blank" rel="noreferrer">
+                            {x.key}
+                          </a>
+                        ) : (
+                          x.error
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )
+          }
+        </Load>
+      )}
+    </Card>
+  );
+}

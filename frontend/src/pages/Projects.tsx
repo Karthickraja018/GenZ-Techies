@@ -1,0 +1,179 @@
+import { useState, type FormEvent } from "react";
+import { Link, useNavigate, useParams } from "react-router";
+import { patch, post } from "../api";
+import { useAction, useApi } from "../hooks";
+import { useSession } from "../session";
+import type { Project, RunListItem } from "../types";
+import { Card, Empty, ErrorNote, Field, isActive, Load, Page, Table, Tag, when } from "../ui";
+import { ProjectKnowledge } from "./Knowledge";
+import { RunTable } from "./Runs";
+
+type Draft = Pick<Project, "name" | "description" | "client_label">;
+
+function ProjectForm({ initial, submit, onSave }: { initial: Draft; submit: string; onSave: (d: Draft) => Promise<void> }) {
+  const [draft, setDraft] = useState(initial);
+  const { busy, error, run } = useAction();
+  const set = (key: keyof Draft) => (e: { target: { value: string } }) => setDraft({ ...draft, [key]: e.target.value });
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    run(() => onSave(draft));
+  };
+  return (
+    <form onSubmit={save} className="form">
+      <Field label="Name">
+        <input required maxLength={80} value={draft.name} onChange={set("name")} />
+      </Field>
+      <Field label="Client (optional)">
+        <input maxLength={80} value={draft.client_label} onChange={set("client_label")} />
+      </Field>
+      <Field label="Description (optional)">
+        <textarea maxLength={600} rows={3} value={draft.description} onChange={set("description")} />
+      </Field>
+      <ErrorNote message={error} />
+      <button className="button primary" disabled={busy || !draft.name.trim()}>
+        {busy ? "Saving..." : submit}
+      </button>
+    </form>
+  );
+}
+
+export function Projects() {
+  const { canWrite } = useSession();
+  const [archived, setArchived] = useState(false);
+  const projects = useApi<Project[]>(`/api/projects?include_archived=${archived}`);
+  const navigate = useNavigate();
+  return (
+    <Page title="Projects" intro="Group test runs by client work.">
+      <div className="grid">
+        <Card
+          title="Your projects"
+          aside={
+            <label className="check">
+              <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} /> Show archived
+            </label>
+          }
+        >
+          <Load from={projects}>
+            {(rows) =>
+              rows.length === 0 ? (
+                <Empty>No projects yet.</Empty>
+              ) : (
+                <Table label="Projects" head={["Project", "Client", "Runs", "Last run"]}>
+                  {rows.map((p) => (
+                    <tr key={p.id}>
+                      <td>
+                        <Link to={`/projects/${p.id}`}>{p.name}</Link> {p.archived && <Tag>archived</Tag>}
+                      </td>
+                      <td>{p.client_label || "-"}</td>
+                      <td className="num">{p.run_count}</td>
+                      <td>{when(p.last_run_at)}</td>
+                    </tr>
+                  ))}
+                </Table>
+              )
+            }
+          </Load>
+        </Card>
+        {canWrite && (
+          <Card title="Create project">
+            <ProjectForm
+              initial={{ name: "", description: "", client_label: "" }}
+              submit="Create project"
+              onSave={async (d) => navigate(`/projects/${(await post<Project>("/api/projects", d)).id}`)}
+            />
+          </Card>
+        )}
+      </div>
+    </Page>
+  );
+}
+
+export function ProjectDetail() {
+  const { projectId } = useParams();
+  const project = useApi<Project>(`/api/projects/${projectId}`);
+  const runs = useApi<RunListItem[]>(`/api/runs?project_id=${projectId}`, (r) => !!r?.some((x) => isActive(x.status)));
+  const { busy, error, run } = useAction();
+  const [saved, setSaved] = useState(false);
+
+  return (
+    <Page
+      title={project.data?.name ?? "Project"}
+      intro={project.data?.client_label}
+      actions={
+        project.data && (
+          <>
+            <Link className="button" to={`/analytics?project_id=${projectId}`}>
+              Analytics
+            </Link>
+            <Link className="button" to={`/?project=${projectId}`}>
+              Dashboard
+            </Link>
+            {!project.data.archived && (
+              <Link className="button primary" to={`/runs/new?project=${projectId}`}>
+                Start test run
+              </Link>
+            )}
+          </>
+        )
+      }
+    >
+      <Load from={project}>
+        {(p) => (
+          <>
+            {p.archived && <p className="note warn">This project is archived. Its history stays readable; new runs are disabled.</p>}
+            <h2 className="section">Tester knowledge</h2>
+            <ProjectKnowledge projectId={p.id} />
+            <Card title="Run history">
+              <Load from={runs}>
+                {(rows) => (rows.length === 0 ? <Empty>No runs in this project yet.</Empty> : <RunTable runs={rows} />)}
+              </Load>
+            </Card>
+            <div className="grid">
+              <Card title="Details">
+                <ProjectForm
+                  key={p.updated_at}
+                  initial={p}
+                  submit="Save changes"
+                  onSave={async (d) => {
+                    await patch(`/api/projects/${p.id}`, {
+                      name: d.name,
+                      description: d.description,
+                      client_label: d.client_label,
+                    });
+                    setSaved(true);
+                    project.reload();
+                  }}
+                />
+                {saved && (
+                  <p className="note ok" role="status">
+                    Saved.
+                  </p>
+                )}
+              </Card>
+              <Card title={p.archived ? "Restore" : "Archive"}>
+                <p>
+                  {p.archived
+                    ? "Return this project to the active list."
+                    : "Hide this project from active lists. No runs or reports are deleted."}
+                </p>
+                <ErrorNote message={error} />
+                <button
+                  className="button"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      await patch(`/api/projects/${p.id}`, { archived: !p.archived });
+                      project.reload();
+                    })
+                  }
+                >
+                  {p.archived ? "Restore project" : "Archive project"}
+                </button>
+              </Card>
+            </div>
+          </>
+        )}
+      </Load>
+    </Page>
+  );
+}

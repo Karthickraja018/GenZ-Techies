@@ -13,8 +13,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import config
+from . import config, security
+from . import demo_api
+from .api.auth import router as auth_router
+from .api.clusters import router as cluster_router
+from .api.insights import router as insights_router
+from .api.knowledge import router as knowledge_router
+from .api.projects import router as project_router
 from .api.routes import router
+from .api.targets import router as target_router
 from .api.twins import router as twin_router
 from .behaviour import registry
 from .llm import Gateway
@@ -37,6 +44,9 @@ async def lifespan(app: FastAPI):
     worker = None
     if os.environ.get("WORKER_ENABLED", "1") == "1":
         shop = os.environ.get("SHOP_BASE_URL") or f"http://127.0.0.1:{os.environ.get('PORT', '8000')}/shop"
+        if not security.has_stable_key():
+            logging.getLogger("api").warning("SECRET_KEY is not set: screenshot links expire on restart and "
+                                             "integration credentials cannot be stored")
         worker = asyncio.create_task(work_forever(app.state.store, app.state.gateway, shop.rstrip("/")))
     yield
     if worker:
@@ -53,8 +63,15 @@ app.add_middleware(
         "CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip()],
     allow_origin_regex=os.environ.get("CORS_ORIGIN_REGEX") or None,
     allow_methods=["*"], allow_headers=["*"])
+app.include_router(auth_router)
+app.include_router(target_router)  # before `router`: /api/journeys lives here now
 app.include_router(router)
 app.include_router(twin_router)
+app.include_router(project_router)
+app.include_router(insights_router)
+app.include_router(knowledge_router)
+app.include_router(cluster_router)
+app.include_router(demo_api.router)
 for _v in ("v1", "v2"):
     if (config.SHOP / _v).exists():
         app.mount(f"/shop/{_v}", StaticFiles(directory=config.SHOP / _v, html=True), name=f"shop-{_v}")

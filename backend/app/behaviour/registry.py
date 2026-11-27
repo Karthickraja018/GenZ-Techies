@@ -39,24 +39,43 @@ def preset_profiles() -> dict[str, TwinProfile]:
     return out
 
 
-async def create(store: Store, profile: TwinProfile, twin_id: str | None = None, source: str = "user") -> dict | None:
+DEFAULT_WS = "default"
+
+
+def preset_id(workspace_id: str, preset: str) -> str:
+    """The default workspace keeps the original preset ids; other workspaces get their own copies."""
+    return preset if workspace_id == DEFAULT_WS else f"{workspace_id}_{preset}"
+
+
+def workspace_of(twin: dict) -> str:
+    return twin.get("workspace_id") or DEFAULT_WS
+
+
+async def create(store: Store, profile: TwinProfile, twin_id: str | None = None, source: str = "user",
+                 workspace_id: str = DEFAULT_WS) -> dict | None:
     """Create a twin with version 1. Returns None if the id is taken."""
     twin_id = twin_id or f"twin_{secrets.token_hex(5)}"
     now = time.time()
     data = profile.model_dump()
-    twin = {"id": twin_id, "source": source, "current_version": 1, "profile": data,
-            "created_at": now, "updated_at": now}
+    twin = {"id": twin_id, "source": source, "current_version": 1, "profile": data, "workspace_id": workspace_id,
+            "active": True, "created_at": now, "updated_at": now}
     version = {"twin_id": twin_id, "version": 1, "profile": data, "change_reason": f"created ({source})",
                "observation_ids": [], "created_at": now}
     return twin if await store.create_twin(twin, version) else None
 
 
-async def ensure_presets(store: Store) -> None:
+async def ensure_presets(store: Store, workspace_id: str = DEFAULT_WS) -> None:
     """Idempotent: existing preset twins, including evolved ones, are never overwritten."""
     existing = {t["id"] for t in await store.list_twins()}
-    for twin_id, profile in preset_profiles().items():
+    for preset, profile in preset_profiles().items():
+        twin_id = preset_id(workspace_id, preset)
         if twin_id not in existing:
-            await create(store, profile, twin_id, source="preset")
+            await create(store, profile, twin_id, source="preset", workspace_id=workspace_id)
+
+
+async def twins_of(store: Store, workspace_id: str) -> list[dict]:
+    await ensure_presets(store, workspace_id)
+    return [t for t in await store.list_twins() if workspace_of(t) == workspace_id]
 
 
 async def add_version(store: Store, twin: dict, profile: TwinProfile, reason: str,

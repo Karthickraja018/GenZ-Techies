@@ -32,7 +32,7 @@ Before/after comparison of two app versions, abandonment heatmap, Jira export.
 ## Constraints
 - Stack: React (Vercel), FastAPI (Render free plan), Playwright, Supabase.
 - LLM: free Gemini and Groq keys, image-capable models, real LLM in the live demo.
-- Backend first, tested; frontend after.
+- Test the backend and the frontend before pushing.
 - Smallest change that meets the requirement; no rewrites without a reason.
 
 ## Run it
@@ -58,9 +58,13 @@ Start a run through the API:
 Invoke-RestMethod -Method Post http://localhost:8000/api/runs -ContentType application/json -Body '{"decider":"mock","journey":"buy"}'
 ```
 
+Frontend, from `frontend/` (Node 20.19 or newer): `npm install`, then `npm run dev` for
+http://localhost:5173 (it proxies to port 8000; set `API_PROXY` in `.env.local` for another address).
+`npm run build` type-checks and builds; the browser test in `backend/tests` needs that build.
+
 ## Set up Supabase
 1. Create a project; open the SQL editor; run `backend/supabase/schema.sql`, then
-   `backend/supabase/migrations/002_behavioural_intelligence.sql`.
+   `backend/supabase/migrations/002_behavioural_intelligence.sql` and `003_records.sql`.
 2. `SUPABASE_URL` is the project URL, `https://<project-ref>.supabase.co`, **not** the
    `postgresql://` connection string.
 3. `SUPABASE_KEY` is the **secret** key (`sb_secret_...`) or legacy `service_role` key, **not** the
@@ -72,6 +76,11 @@ Invoke-RestMethod -Method Post http://localhost:8000/api/runs -ContentType appli
 3. Enter `GEMINI_API_KEY`, `GROQ_API_KEY`, `SUPABASE_URL`, `SUPABASE_KEY`, `CORS_ORIGINS`.
 4. Copy the generated `RUN_TOKEN`; it is needed to start runs and review findings.
 5. Check `/healthz` and `/api/status`, then run a mock run, then an LLM run.
+
+## Deploy the frontend to Vercel
+1. Import the repository and set the root directory to `frontend` (framework: Vite).
+2. Set `VITE_API_URL` to the Render URL. No other variable belongs in the frontend.
+3. Add the Vercel URL to `CORS_ORIGINS` on Render.
 
 ## Current state and next tasks
 

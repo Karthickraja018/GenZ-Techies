@@ -41,6 +41,9 @@ class Store(Protocol):
         """Atomically append a version if the twin is still at `expected_version`."""
 
     async def get_twin_versions(self, twin_id: str) -> list[dict]: ...
+    async def set_twin_flags(self, twin_id: str, fields: dict) -> None:
+        """Change fields outside the profile (e.g. `active`). Never touches versions."""
+
     async def add_observations(self, observations: list[dict]) -> None:
         """Insert new observations; existing ids (and their reviews) are left untouched."""
 
@@ -54,5 +57,13 @@ class Store(Protocol):
         """Record a decided proposal once. False if it was already decided."""
 
     async def list_proposal_decisions(self, twin_id: str) -> list[dict]: ...
+
+    # --- records: JSON documents grouped by kind (projects) ---
+    async def save_record(self, kind: str, record: dict) -> None:
+        """Upsert by (kind, record["id"]). Records have `id` and `created_at`."""
+
+    async def get_record(self, kind: str, record_id: str) -> dict | None: ...
+    async def list_records(self, kind: str) -> list[dict]:
+        """Oldest first."""
 
     async def close(self) -> None: ...

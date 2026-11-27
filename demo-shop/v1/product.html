@@ -5,7 +5,9 @@
 const p=PRODUCTS.find(x=>x.id==new URLSearchParams(location.search).get('id'));
 // FLAW: "+" has no clear meaning
 document.getElementById('p').innerHTML=`<h2>${p.name}</h2><div class="price">$${p.price}</div>
-<div class="desc">${p.desc}</div><br><button class="btn" id="add">+</button>`;
+<div class="desc">${p.desc}</div><br><button class="btn" id="add">+</button>
+<!-- FLAW: icon-only button with no accessible name -->
+<button class="btn" id="fav"><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#fff"/></svg></button>`;
 // FLAW: silent add, no confirmation
 document.getElementById('add').onclick=()=>{const c=get('cart',[]);c.push(p.id);set('cart',c)};
 </script></body></html>
