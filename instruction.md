@@ -52,7 +52,10 @@ python run_agent.py --journey buy --decider llm --twins first_time,low_vision,im
 python run_agent.py --journey buy --decider llm --twins first_time --no-history
 ```
 
-Start a run through the API:
+Sign in: open the frontend and create an account. The first account becomes owner of the `default` workspace,
+which holds everything created before accounts existed. Invite colleagues under Settings.
+
+Start a run through the API (scripts can use the optional `RUN_TOKEN` as `X-Run-Token`):
 
 ```powershell
 Invoke-RestMethod -Method Post http://localhost:8000/api/runs -ContentType application/json -Body '{"decider":"mock","journey":"buy"}'
@@ -62,9 +65,22 @@ Frontend, from `frontend/` (Node 20.19 or newer): `npm install`, then `npm run d
 http://localhost:5173 (it proxies to port 8000; set `API_PROXY` in `.env.local` for another address).
 `npm run build` type-checks and builds; the browser test in `backend/tests` needs that build.
 
+## Seed demo data
+From `backend/`, with the API server stopped:
+
+```powershell
+python seed.py                  # Supabase if .env names it; mock decisions, no LLM quota
+python seed.py --local          # local files in runs/
+python seed.py --decider llm    # real LLM; needed for behaviour history and evolution proposals
+```
+
+It creates owner, member and viewer accounts (password printed once), projects, an application and journey, twins,
+five runs, reviews, tester knowledge and a cluster review. It runs only once per store; see the top of the script to
+start again.
+
 ## Set up Supabase
 1. Create a project; open the SQL editor; run `backend/supabase/schema.sql`, then
-   `backend/supabase/migrations/002_behavioural_intelligence.sql` and `003_records.sql`.
+   `backend/supabase/migrations/002_behavioural_intelligence.sql`, `003_records.sql` and `004_accounts_and_cancel.sql`.
 2. `SUPABASE_URL` is the project URL, `https://<project-ref>.supabase.co`, **not** the
    `postgresql://` connection string.
 3. `SUPABASE_KEY` is the **secret** key (`sb_secret_...`) or legacy `service_role` key, **not** the
@@ -81,6 +97,7 @@ http://localhost:5173 (it proxies to port 8000; set `API_PROXY` in `.env.local` 
 1. Import the repository and set the root directory to `frontend` (framework: Vite).
 2. Set `VITE_API_URL` to the Render URL. No other variable belongs in the frontend.
 3. Add the Vercel URL to `CORS_ORIGINS` on Render.
+4. Sign up, then set `ALLOW_SIGNUP=0` on Render so further accounts need an invitation code.
 
 ## Current state and next tasks
 
@@ -90,6 +107,6 @@ See [STATUS.md](STATUS.md).
 - Record every decision in `decision.md`; keep `STATUS.md` current.
 - All LLM calls go through `app/llm`. All persistence goes through the `Store` interface.
 - Only accepted observations may reach a prompt or change a twin. Versions are never edited.
-- Never commit `.env` or keys.
+- Never commit `.env` or keys. Never set `ALLOW_PRIVATE_TARGETS=1` on a public server.
 - Run the tests before pushing.
 - Send only demo data to free LLM tiers.

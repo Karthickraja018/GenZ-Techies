@@ -33,7 +33,12 @@ dashboard, analytics, network capture, tester memory or cross-persona aggregatio
 - Frontend: React, TypeScript and Vite in `frontend/`, plain CSS, no UI library. In development Vite proxies
   to the API; on Vercel set `VITE_API_URL`.
 
-## Open decisions for the team
+## Outcome (2026-11-28)
+
+All phases above are built and tested locally with mock decisions; the team chose login with workspaces and
+external URL testing. What remains is listed in [STATUS.md](../STATUS.md).
+
+## Open decisions for the team (answered)
 
 1. Is a single shared `RUN_TOKEN` enough for the demo, or is login and workspace isolation (PROJ-01) required?
 2. Screenshots are readable by anyone who knows the URL. Protect them before using non-demo data.

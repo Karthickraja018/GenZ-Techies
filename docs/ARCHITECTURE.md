@@ -132,7 +132,7 @@ history: see **[Behavioural Intelligence Engine](BEHAVIOURAL_INTELLIGENCE.md)** 
 | `steps` | one row per event, written live |
 | `reports` | findings report per run |
 | `reviews` | latest decision per finding plus its history |
-| `records` | projects (migration `003_records.sql`) |
+| `records` | JSON documents by kind: users, workspaces, sessions, projects, applications, journeys, knowledge, aggregations, cluster reviews, integrations, audit (migrations 003, 004) |
 | Storage bucket `screenshots` | private; served through the API |
 
 Queue: `claim_run()` uses `FOR UPDATE SKIP LOCKED`. A run whose heartbeat is older than 5 minutes is
@@ -157,7 +157,11 @@ Planned tables: `llm_calls`, `decision_cache`.
 | `GET /api/dashboard?project_id=` | counts, review queue, activity |
 | `GET /api/analytics?project_id=&journey=&version=&decider=&persona=` | outcomes, finding distribution, abandonment heatmap |
 
-"(token)" means the `X-Run-Token` header is required when `RUN_TOKEN` is set.
+Since 2026-11-28 every data endpoint needs `Authorization: Bearer <session>` (or the optional `X-Run-Token` service
+credential) and is scoped to one workspace (`X-Workspace`). Further groups: `/api/auth/*`, `/api/workspaces/*`,
+`/api/audit`, `/api/applications/*`, `/api/journeys/*`, `/api/knowledge/*` and `/api/projects/{id}/knowledge|known-issues|search|summary|recurring-issues`,
+`/api/runs/{id}/cancel|briefing|network-events|interaction-events|interactions/{group}|issue-clusters|aggregate|jira|report.pdf`,
+`/api/issue-clusters/*`, `/api/integrations/jira`, `/api/findings`, `/demo-api/orders`. Full list: `/docs` (65 paths).
 Twin, validation, evolution and comparison endpoints are listed in
 [BEHAVIOURAL_INTELLIGENCE.md](BEHAVIOURAL_INTELLIGENCE.md#9-api). Interactive docs: `/docs`.
 

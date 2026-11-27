@@ -70,3 +70,4 @@ to change a decision, add a new row that names the one it replaces.
 | 61 | 2026-11-28 | Impl | A rejection needs a reason in the API too (was screen-only, decision 42) | FIND-06 |
 | 62 | 2026-11-28 | Impl | PDF is printed from the Markdown report by headless Chromium; Jira tokens are encrypted with SECRET_KEY (HMAC-SHA256 stream cipher, encrypt-then-MAC) | No new dependencies |
 | 63 | 2026-11-28 | Impl | Run status `cancelled` (migration 004); cancelled runs keep their steps and produce no report | EXEC-12 |
+| 64 | 2026-11-28 | Impl | `backend/seed.py` seeds demo data by calling the app's own API in process and running real journeys, not by SQL inserts; mock decisions by default | Reports, screenshots and links stay consistent with the code; no LLM quota |

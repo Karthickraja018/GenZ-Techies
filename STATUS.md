@@ -1,60 +1,66 @@
 # Implementation status
 
-**Last verified: 2026-11-28**, on `main` at `d7fd589` plus uncommitted changes. Update this file when something changes.
-Plan: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md). Per feature:
-[docs/FEATURE_IMPLEMENTATION_MATRIX.md](docs/FEATURE_IMPLEMENTATION_MATRIX.md). Design:
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Decisions: [decision.md](decision.md).
+**Last verified: 2026-11-28**, on `main` at `9222d5e`. Update this file when something changes.
+Per feature: [docs/FEATURE_IMPLEMENTATION_MATRIX.md](docs/FEATURE_IMPLEMENTATION_MATRIX.md). Plan:
+[docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md). Decisions: [decision.md](decision.md).
 
 ## Summary
 
-Backend and React frontend work together locally with the **mock** decider. **No real-LLM run was done with the
-new screens**, the **Supabase migrations 002 and 003 are not confirmed as applied**, and **nothing is verified as
-deployed**.
+All modules of the specification are built in the backend and the React frontend and pass local tests with **mock**
+decisions: accounts and workspaces, external applications and custom journeys, network evidence, tester knowledge,
+cross-persona clusters, PDF and Jira export, audit log. **Not verified:** real-LLM runs with the new code, the
+Supabase migrations 003 and 004 on the real project, a real Jira site, and any deployment.
 
 ## Phases
 
 | Phase | State | How it was checked |
 |---|---|---|
-| 1 Backend for the UI (review history, projects, twin editing, dashboard, analytics, heatmap, CSV, demo v2) | Done | API, store and browser tests |
-| 2 React frontend | Done | Type check, build, browser test of the demo flow, axe scan of 14 screens in light and dark, 390 px width |
-| 3 Network and interaction evidence | Not started | |
-| 4 Human knowledge continuity | Not started | |
-| 5 Cross-persona aggregation | Not started | |
-| 6 Applications, custom journeys, cancellation | Not started | |
-| 7 Real-LLM demo and deployment | Not started | |
+| 1 Backend for the UI | Done | `test_product` |
+| 2 React frontend | Done | `test_frontend_e2e`: whole product in a browser, axe scan of 25 screens light and dark, 390 px width |
+| 3 Network and interaction evidence | Done | `test_platform`: repeated submit confirmed by the demo backend (2 orders on v1, 1 on v2), redaction |
+| 4 Human knowledge continuity | Done | `test_platform`: Day-1 notes reach the Day-2 briefing; project isolation; verification rules |
+| 5 Cross-persona aggregation | Done | `test_platform`: grouping, frequency, minority floor, idempotence, review |
+| 6 Applications, custom journeys, cancellation | Done | `test_platform`, `test_frontend_e2e`: URL safety, preflight, journey versions, cancel queued and running |
+| 7 Accounts, workspaces, roles | Done | `test_platform`, `test_frontend_e2e`: isolation, invitations, viewer cannot write |
+| Real-LLM demo, Supabase, deployment | Not started | Needs keys, the migrations and hosting |
 
 ## Tests
 
-On 2026-11-28, Windows, from `backend/`: `python -m pytest -q tests` (build the frontend first, or the browser
-test is skipped). 70 passed. `npm run dev` was also checked: the dashboard loaded with no console errors.
+`python -m pytest -q tests` from `backend/` after `npm run build` in `frontend/`. Last full run: see the line at the
+bottom of this file.
 
 ## Not verified
 
 | Item | State |
 |---|---|
-| 3 twins with the real LLM, using the new screens | Not run |
-| `002_behavioural_intelligence.sql` and `003_records.sql` on the real Supabase project | Not confirmed. Without 003, project screens return "storage is unavailable" |
-| Render image and deployment, Vercel deployment | Not verified |
-| Benefit of behaviour history on real LLM behaviour | Not shown; earlier live sessions suggested a twin may give up sooner |
+| 3 twins with the real LLM on v1 and v2 | Not run with this code |
+| Migrations 002, 003 and 004 on Supabase | Applied; checked 2026-11-28: all 11 tables and 3 functions present. The `cancelled` status (004) and app reads and writes are not yet exercised there |
+| Live LLM calls | Checked 2026-11-28: one text and one image call succeeded on each lane (`gemini_lite`, `groq_qwen`). No full run |
+| `backend/seed.py` | Ran to completion against a local store with mock decisions (2026-11-28). Not run against Supabase or with `--decider llm` |
+| Jira export against a real Jira site | Only against a simulated API |
+| Twin generation with a real model | Only with a fake LLM |
+| Render and Vercel deployments | Not done |
+| Performance on Render (512 MB, 0.1 CPU) | Not measured; keyboard walks and the 1.2 s feedback window lengthen runs |
 
 ## Risks
 
 | Risk | Action |
 |---|---|
-| Read endpoints and screenshots are public | Use demo data only; add authorization before anything else |
-| Render free plan has 512 MB RAM and 0.1 CPU | Deploy and measure; fallback is a laptop worker |
-| A 3-persona `buy` run needs about 46 LLM decisions | Build action batching; check quotas |
-| Dashboard and analytics make several storage reads per run | Measure on Supabase; add bulk queries if slow |
-| No recorded fallback run for the demo | Save one good real run |
+| Sign-up is open by default | Set `ALLOW_SIGNUP=0` after the team has accounts |
+| `SECRET_KEY` unset | Links expire on restart and Jira cannot be connected; Render generates one from `render.yaml` |
+| `ALLOW_PRIVATE_TARGETS=1` on a public server would expose internal networks | Use it only locally |
+| DNS rebinding between preflight and browsing | Every browser request is re-checked, which narrows but does not close the window |
+| A 3-persona `buy` run needs about 46 LLM decisions | Check quotas before the demo |
+| Record listings read the whole kind (users, knowledge, audit) | Fine for a demo; add queries before real use |
 
 ## Next tasks
 
-| # | Task | Owner |
-|---|---|---|
-| 1 | Run `002_behavioural_intelligence.sql` and `003_records.sql` in Supabase | |
-| 2 | Full 3-twin real-LLM run on v1 and v2 through the screens, plus a `--no-history` baseline | |
-| 3 | Review the changes, commit and push | |
-| 4 | Deploy backend (Render) and frontend (Vercel, set `VITE_API_URL` and `CORS_ORIGINS`) | |
-| 5 | Phase 3: network capture, repeated-submit detection, delayed-submit demo defect | |
-| 6 | Phase 4: tester notes, known issues, pre-run briefing | |
-| 7 | Phase 5: cross-persona aggregation | |
+| # | Task |
+|---|---|
+| 1 | Seed Supabase (`python seed.py`) or sign up (the first account owns the `default` workspace) |
+| 2 | Real-LLM 3-twin runs on v1 and v2, plus a `use_history: false` baseline |
+| 3 | Deploy (Render with `SECRET_KEY`, Vercel with `VITE_API_URL`), then set `ALLOW_SIGNUP=0` |
+| 4 | Connect Jira and export one accepted finding |
+| 5 | Record a fallback run; rehearse the Day-1 / Day-2 demo |
+
+Last full run: **83 passed** on 2026-11-28 (Windows, 8 min 45 s), including the browser test of the built frontend.
