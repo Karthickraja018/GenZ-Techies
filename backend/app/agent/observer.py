@@ -36,16 +36,16 @@ OBSERVE_JS = """
 """
 
 
-def observe(page) -> dict:
+async def observe(page) -> dict:
     # A click/Enter may still be navigating; wait for the page to settle and retry.
     for attempt in range(4):
         try:
-            page.wait_for_load_state("domcontentloaded")
-            return page.evaluate(OBSERVE_JS)
+            await page.wait_for_load_state("domcontentloaded")
+            return await page.evaluate(OBSERVE_JS)
         except Exception as e:
             if "context was destroyed" not in str(e) or attempt == 3:
                 raise
-            page.wait_for_timeout(200)
+            await page.wait_for_timeout(200)
 
 
 def compact(state: dict) -> str:

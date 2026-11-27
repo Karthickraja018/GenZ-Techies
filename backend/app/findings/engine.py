@@ -2,16 +2,18 @@
 
 1. Deterministic detectors turn recorded evidence (events + axe results) into candidate findings.
 2. Candidates are merged across personas (same issue, same place).
-3. Gemini (optional) only WRITES the explanation / fix / business impact. Severity is rule-based.
+3. The LLM (optional) only WRITES the explanation / fix / business impact. Severity is rule-based.
 4. Each finding gets a priority score: 0.4*S + 0.3*I + 0.2*F + 0.1*C (weights are configurable starting values).
 """
 import json
-import os
+import logging
 import re
 from collections import defaultdict
 from urllib.parse import urlparse
 
-from .decider import gemini_json
+from pydantic import BaseModel
+
+log = logging.getLogger("findings")
 
 WEIGHTS = {"S": 0.4, "I": 0.3, "F": 0.2, "C": 0.1}
 SEVERITY_SCORE = {"critical": 100, "high": 75, "medium": 50, "low": 25}
@@ -19,7 +21,7 @@ AXE_IMPACT = {"critical": "critical", "serious": "high", "moderate": "medium", "
 MIN_TARGET_PX = 24  # WCAG 2.2 SC 2.5.8 minimum target size
 FIELD_WORDS = re.compile(r"name|e-?mail|password|address|city|zip|postal|card|expir|phone|field|required|must|at least|characters|symbol", re.I)
 
-# Template text used when Gemini is unavailable, and as a fallback per finding.
+# Template text used when the LLM is unavailable, and as a fallback per finding.
 TEMPLATES = {
     "dead_end": ("The action failed, so the persona could not move forward.",
                  "Make the control reachable and functional; show a clear message if an action is not possible."),
@@ -55,7 +57,7 @@ class Cand:
 
 
 def _path(url):
-    path = re.sub(r"^/?shop/v\d+/?", "", urlparse(url).path)  # drop the /shop/vN/ serving prefix
+    path = re.sub(r"^/?(shop/)?v\d+/?", "", urlparse(url).path)  # drop the /shop/vN/ or /vN/ serving prefix
     return path.lstrip("/") or "/"
 
 
@@ -67,25 +69,28 @@ def detect(results: list[dict], journeys: dict) -> list[Cand]:
     cands = []
     for r in results:
         p, j = r["persona"], r["journey"]
-        events = r["events"]
+        events = [e for e in r["events"] if e["action"] != "invalid_decision"]  # our failures are not UX problems
         pages = []
         for ev in events:
             url = ev["url"]
+            if ev["action"] == "arrived":
+                continue
             if url not in pages:
                 pages.append(url)
             page, tname = _path(url), ev.get("target_name")
             shot, step = _shot(p, ev.get("screenshot")), ev["step"]
+            after = _shot(p, ev.get("screenshot_after")) or shot  # the screen the action produced
 
             if str(ev.get("result", "")).startswith("failed"):
                 cands.append(Cand("dead_end", (tname, page), f"'{tname}' does not work on {page}", "friction", "high",
-                                  "rule", ev["result"], p, j, page, shot, step))
+                                  "rule", ev["result"], p, j, page, after, step))
             if ev.get("no_visible_change") and ev["result"] == "ok":
                 cands.append(Cand("no_feedback", (tname, page), f"Clicking '{tname}' on {page} gives no visible feedback",
                                   "friction", "medium", "rule", "URL and page text unchanged after click", p, j, page, shot, step))
             for msg in ev.get("new_errors", []):
                 if not FIELD_WORDS.search(msg):
                     cands.append(Cand("unclear_error", (msg, page), f"Unclear error on {page}: \"{msg}\"", "friction", "high",
-                                      "rule", f"Error shown: \"{msg}\" (no field named)", p, j, page, shot, step))
+                                      "rule", f"Error shown: \"{msg}\" (no field named)", p, j, page, after, step))
             size = ev.get("target_size")
             if size and min(size) < MIN_TARGET_PX and ev["action"] in ("click", "type"):
                 cands.append(Cand("small_target", (tname, page), f"'{tname}' is a very small click target on {page}",
@@ -100,7 +105,8 @@ def detect(results: list[dict], journeys: dict) -> list[Cand]:
                                   "llm", ev["friction_note"], p, j, page, shot, step))
 
         # journey-level detectors
-        last_shot = _shot(p, events[-1].get("screenshot")) if events else None
+        last = events[-1] if events else {}
+        last_shot = _shot(p, last.get("screenshot_after") or last.get("screenshot"))
         last_step = events[-1]["step"] if events else 0
         limit = journeys[j].get("expected_max_pages")
         if limit and len(pages) > limit:
@@ -171,49 +177,57 @@ def score(c: Cand, total_personas: int) -> dict:
     return {"severity_score": S, "business_impact": I, "frequency": F, "confidence": C, "priority": p, "priority_band": band}
 
 
-def enrich(findings: list[dict], use_llm: bool) -> str:
-    """Add explanation / suggested_fix / business_impact_note. Returns 'gemini' or 'templates'."""
+class FindingText(BaseModel):
+    id: str
+    explanation: str = ""
+    suggested_fix: str = ""
+    business_impact_note: str = ""
+
+
+class Enrichment(BaseModel):
+    findings: list[FindingText]
+
+
+WRITER_SYSTEM = (
+    "You are a senior UX/accessibility reviewer. For each finding write concise, specific text grounded ONLY in the "
+    "evidence given. Do not invent facts. Business impact is a hypothesis, say so briefly. "
+    'Return JSON: {"findings":[{"id":..., "explanation":"2 sentences max, why this persona struggles", '
+    '"suggested_fix":"concrete UI change", "business_impact_note":"1 sentence hypothesis"}]}')
+
+
+async def enrich(findings: list[dict], gateway=None) -> str:
+    """Add explanation / suggested_fix / business_impact_note. Returns 'llm' or 'templates'."""
     for f in findings:  # template baseline so every finding is complete even if the LLM fails
         base = TEMPLATES.get(f["rule"].split(":")[0], TEMPLATES["axe"])
         f["explanation"] = f["detail"] if f["source"] == "llm" else base[0] + (f" Detail: {f['detail']}" if f["detail"] else "")
         f["suggested_fix"] = (f["extra"].get("fix_hint") or base[1]) if f["source"] == "axe" else base[1]
         f["business_impact_note"] = "Hypothesis: may reduce conversion or exclude users; validate with analytics."
-    if not use_llm or not findings:
+    if gateway is None or not findings or not gateway.available("write"):
         return "templates"
-    system = ("You are a senior UX/accessibility reviewer. For each finding write concise, specific text grounded ONLY in the "
-              "evidence given. Do not invent facts. Business impact is a hypothesis, say so briefly. "
-              'Return JSON: {"findings":[{"id":..., "explanation":"2 sentences max, why this persona struggles", '
-              '"suggested_fix":"concrete UI change", "business_impact_note":"1 sentence hypothesis"}]}')
     items = [{"id": f["id"], "title": f["title"], "rule": f["rule"], "category": f["category"], "severity": f["severity"],
-              "personas": f["personas"], "page": f["page"], "evidence": f["detail"], "examples": f["extra"].get("examples", [])}
+              "personas": f["personas"], "page": f["page"], "evidence": f["detail"], "examples": f["extra"].get("examples", [])[:2]}
              for f in findings]
-    out = None
-    models = [os.environ.get("ENRICH_MODEL"), os.environ.get("GEMINI_MODEL")]  # writer model first, decider model as fallback
-    for model in [m for m in models if m]:
+    written = 0
+    for start in range(0, len(items), 15):  # small batches fit low token-per-minute limits
         try:
-            out = gemini_json(system, json.dumps(items, indent=1), model=model, temperature=0.3)
-            print(f"  findings text written by {model}")
-            break
-        except Exception as e:
-            print(f"  {model} enrichment failed: {str(e)[:120]}")
-    try:
-        if out is None:
-            raise RuntimeError("all enrichment models failed")
-        by_id = {x["id"]: x for x in out.get("findings", [])}
+            out, meta = await gateway.complete("write", Enrichment, WRITER_SYSTEM, json.dumps(items[start:start + 15]),
+                                               max_output_tokens=4096)
+        except Exception as e:  # keep the template text for this batch
+            log.warning("enrichment failed, using templates: %s", e)
+            continue
+        by_id = {x.id: x for x in out.findings}
         for f in findings:
             x = by_id.get(f["id"])
             if x:
                 for k in ("explanation", "suggested_fix", "business_impact_note"):
-                    if x.get(k):
-                        f[k] = x[k]
-                f["text_source"] = "gemini"
-        return "gemini"
-    except Exception as e:
-        print("  Gemini enrichment failed, using templates:", str(e)[:160])
-        return "templates"
+                    if getattr(x, k):
+                        f[k] = getattr(x, k)
+                f["text_source"] = meta.model
+                written += 1
+    return "llm" if written else "templates"
 
 
-def build(results: list[dict], journeys: dict, use_llm=True) -> dict:
+async def build(results: list[dict], journeys: dict, gateway=None) -> dict:
     total = len({r["persona"] for r in results})
     merged = merge(detect(results, journeys))
     findings = []
@@ -227,5 +241,5 @@ def build(results: list[dict], journeys: dict, use_llm=True) -> dict:
     for i, f in enumerate(findings, 1):
         f["id"] = f"F-{i:03d}"
         f["text_source"] = "template"
-    mode = enrich(findings, use_llm)
+    mode = await enrich(findings, gateway)
     return {"text_mode": mode, "weights": WEIGHTS, "total_findings": len(findings), "findings": findings}

@@ -1,67 +1,77 @@
-"""Run personas through a journey.
+"""Run a journey from the command line (no API server needed). Results go to runs/<run_id>/.
 
-Usage:
+Usage (from backend/):
   python run_agent.py --journey buy --decider mock
-  python run_agent.py --journey register --decider gemini --personas first_time,impatient
-Needs GEMINI_API_KEY (env var) for --decider gemini.
+  python run_agent.py --journey register --decider llm --personas first_time,impatient
+--decider llm needs GEMINI_API_KEY and/or GROQ_API_KEY (environment or backend/.env).
 """
 import argparse
-import json
-import os
+import asyncio
+import functools
+import http.server
+import logging
+import secrets
+import threading
 import time
-from pathlib import Path
 
-from playwright.sync_api import sync_playwright
-
-from agent.agent import run_persona
-from agent.decider import GeminiDecider, MockDecider
-
-HERE = Path(__file__).parent
+from app import config
+from app.llm import Gateway
+from app.pipeline import execute_run
+from app.store import make_store
 
 
-def load_env():
-    """Minimal .env loader (KEY=VALUE lines); real environment variables win."""
-    f = HERE / ".env"
-    if f.exists():
-        for line in f.read_text().splitlines():
-            if "=" in line and not line.lstrip().startswith("#"):
-                k, v = line.split("=", 1)
-                os.environ.setdefault(k.strip(), v.strip())
+class _Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
 
 
-def main():
+def serve_shop() -> str:
+    """Serve demo-shop/ on a free local port for the duration of the process."""
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(_Quiet, directory=str(config.SHOP)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{server.server_address[1]}"
+
+
+async def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--journey", default="buy")
+    ap.add_argument("--journey", choices=list(config.journeys()), default="buy")
     ap.add_argument("--personas", default="all")
-    ap.add_argument("--decider", choices=["mock", "gemini"], default="mock")
-    ap.add_argument("--base-url", default="http://localhost:8001")
-    ap.add_argument("--out-name", default=None, help="run folder name under runs/ (default: timestamp-journey)")
+    ap.add_argument("--decider", choices=["mock", "llm"], default="mock")
+    ap.add_argument("--version", default="v1")
     args = ap.parse_args()
-    load_env()
+    config.load_env()
+    logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
-    personas = json.loads((HERE / "agent/personas.json").read_text())
-    journeys = {j["id"]: j for j in json.loads((HERE / "agent/journeys.json").read_text())}
-    if args.personas != "all":
-        wanted = args.personas.split(",")
-        personas = [p for p in personas if p["id"] in wanted]
-    decider = GeminiDecider() if args.decider == "gemini" else MockDecider()
+    library = config.personas()
+    ids = list(library) if args.personas == "all" else args.personas.split(",")
+    if unknown := [i for i in ids if i not in library]:
+        ap.error(f"unknown personas: {', '.join(unknown)}")
 
-    run_id = time.strftime("%Y%m%d-%H%M%S")
-    run_dir = HERE / "runs" / (args.out_name or f"{run_id}-{args.journey}")
-    results = []
-    with sync_playwright() as p:
-        browser = p.chromium.launch()
-        for persona in personas:
-            print(f"== {persona['name']} / {args.journey}")
-            results.append(run_persona(browser, persona, journeys[args.journey], decider, args.base_url,
-                                       run_dir / persona["id"]))
-        browser.close()
+    store, gateway = make_store(), Gateway.from_config()
+    if args.decider == "llm" and not gateway.available("decide"):
+        ap.error("no LLM API key set (GEMINI_API_KEY or GROQ_API_KEY)")
+    run_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{args.journey}-{args.version}-{secrets.token_hex(2)}"
+    # created as "running" so a server sharing this store does not claim it
+    run = {"id": run_id, "status": "running", "summary": [], "finding_count": None, "error": None,
+           "created_at": time.time(), "claimed_by": "cli", "heartbeat_at": time.time(), "finished_at": None,
+           "request": {"journey": args.journey, "personas": ids, "decider": args.decider, "version": args.version}}
+    await store.create_run(run)
+    await execute_run(store, run, gateway, f"{serve_shop()}/{args.version}")
 
-    summary = [{k: r[k] for k in ("persona", "outcome", "reason", "steps", "duration_s")} for r in results]
-    (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
-    print("\nSUMMARY"); [print(" ", s) for s in summary]
-    print("Saved to", run_dir)
+    done = await store.get_run(run_id)
+    print(f"\n{run_id}: {done['status']} {done['error'] or ''}")
+    for s in done["summary"]:
+        print(" ", s)
+    report = await store.get_report(run_id)
+    if report:
+        print(f"{report['total_findings']} findings ({report['text_mode']})")
+        for x in report["findings"][:10]:
+            print(f"  {x['id']} {x['priority']:>5} {x['priority_band']:<8} {x['title']}")
+    await gateway.aclose()
+    await store.close()
+    raise SystemExit(0 if done["status"] == "done" else 1)
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

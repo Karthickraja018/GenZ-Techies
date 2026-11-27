@@ -1,0 +1,115 @@
+"""Agent loop against the real demo shop in headless Chromium."""
+import asyncio
+import io
+
+import pytest
+from playwright.async_api import async_playwright
+
+from app import config, findings
+from app.agent.agent import run_persona
+from app.agent.deciders import MockDecider
+from run_agent import serve_shop
+
+
+@pytest.fixture(scope="module")
+def shop():
+    return serve_shop() + "/v1"
+
+
+class Clicks:
+    """Click elements by name, then report a blocker."""
+
+    def __init__(self, *names):
+        self.names = list(names)
+
+    async def decide(self, persona, journey, state, history, image=None):
+        if not self.names:
+            return {"action": "report_blocker", "reason": "script ended"}, {}
+        name = self.names.pop(0)
+        if name == "finish":
+            return {"action": "finish"}, {}
+        return {"action": "click", "target": next(e["id"] for e in state["elements"] if e["name"] == name)}, {}
+
+
+class Raises:
+    async def decide(self, *args, **kwargs):
+        raise ConnectionError("offline")
+
+
+def go(shop, persona, journey, decider):
+    shots, steps = {}, []
+
+    async def main():
+        async with async_playwright() as p:
+            browser = await p.chromium.launch()
+
+            async def save(name, data):
+                shots[name] = data
+
+            async def on_step(event):
+                steps.append(event)
+
+            try:
+                return await run_persona(browser, config.personas()[persona], config.journeys()[journey], decider,
+                                         shop, save, on_step)
+            finally:
+                await browser.close()
+
+    result = asyncio.run(main())
+    assert steps == result["events"]
+    assert all(e[k] in shots for e in steps for k in ("screenshot", "screenshot_after") if k in e)
+    return result, shots
+
+
+@pytest.mark.parametrize("persona,journey", [("first_time", "buy"), ("low_vision", "buy"), ("impatient", "register")])
+def test_mock_journey_completes_and_ends_on_goal_page(shop, persona, journey):
+    result, _ = go(shop, persona, journey, MockDecider())
+    assert result["outcome"] == "completed", result["reason"]
+    last = result["events"][-1]
+    assert last["action"] == "arrived" and result["steps"] == len(result["events"]) - 1
+
+
+def test_screenshot_shows_the_page_before_the_action(shop):
+    result, shots = go(shop, "low_vision", "buy", Clicks("Go"))
+    first = result["events"][0]
+    assert first["url"].endswith("index.html") and "product.html" in first["url_after"]
+    assert shots[first["screenshot"]] != shots[first["screenshot_after"]]
+    # the next step's "before" image is the same screen, still zoomed after navigation
+    assert shots[result["events"][1]["screenshot"]] == shots[first["screenshot_after"]]
+
+
+def test_zoom_survives_navigation(shop):
+    zoomed, _ = go(shop, "low_vision", "buy", Clicks("Go", "+"))
+    normal, _ = go(shop, "first_time", "buy", Clicks("Go", "+"))
+    assert zoomed["events"][1]["target_size"][0] > 1.5 * normal["events"][1]["target_size"][0]
+
+
+def test_leaving_register_page_is_not_success(shop):
+    result, _ = go(shop, "first_time", "register", Clicks("Items"))
+    assert result["outcome"] == "blocked"
+
+
+def test_premature_finish_is_rejected(shop):
+    result, _ = go(shop, "first_time", "register", Clicks("finish", "finish"))
+    assert result["outcome"] == "blocked"
+    assert [e["result"] for e in result["events"]] == ["premature_finish"] * 2
+
+
+def test_decider_crash_is_an_error_not_a_ux_finding(shop):
+    result, _ = go(shop, "first_time", "register", Raises())
+    assert result["outcome"] == "error" and "offline" in result["reason"]
+    report = asyncio.run(findings.build([result], config.journeys()))
+    assert not [f for f in report["findings"] if f["category"] != "accessibility"]
+
+
+def test_unreachable_site_does_not_raise():
+    result, _ = go("http://127.0.0.1:9/v1", "first_time", "register", MockDecider())
+    assert result["outcome"] == "error"
+
+
+def test_unclear_error_evidence_shows_the_error(shop):
+    result, _ = go(shop, "first_time", "register", Clicks("Proceed"))
+    report = asyncio.run(findings.build([result], config.journeys()))
+    finding = next(f for f in report["findings"] if f["rule"] == "unclear_error")
+    assert finding["evidence"][0]["screenshot"].endswith("step_01_after.jpg")
+    assert finding["page"] == "register.html"

@@ -1,0 +1,59 @@
+"""PersonaPilot API.  Run from backend/:  uvicorn app.main:app --port 8000
+
+Also serves the demo shop at /shop/v1 (and /shop/v2 when it exists) and runs the queue worker,
+so one service is enough. If you change the port, set PORT to match. Don't use --reload on Windows.
+"""
+import asyncio
+import logging
+import os
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import config
+from .api.routes import router
+from .llm import Gateway
+from .store import StoreError, make_store
+from .worker import work_forever
+
+config.load_env()
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.store = make_store()
+    app.state.gateway = Gateway.from_config()
+    worker = None
+    if os.environ.get("WORKER_ENABLED", "1") == "1":
+        shop = os.environ.get("SHOP_BASE_URL") or f"http://127.0.0.1:{os.environ.get('PORT', '8000')}/shop"
+        worker = asyncio.create_task(work_forever(app.state.store, app.state.gateway, shop.rstrip("/")))
+    yield
+    if worker:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+    await app.state.gateway.aclose()
+    await app.state.store.close()
+
+
+app = FastAPI(title="PersonaPilot API", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[o.strip().rstrip("/") for o in os.environ.get(
+        "CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip()],
+    allow_origin_regex=os.environ.get("CORS_ORIGIN_REGEX") or None,
+    allow_methods=["*"], allow_headers=["*"])
+app.include_router(router)
+for _v in ("v1", "v2"):
+    if (config.SHOP / _v).exists():
+        app.mount(f"/shop/{_v}", StaticFiles(directory=config.SHOP / _v, html=True), name=f"shop-{_v}")
+
+
+@app.exception_handler(StoreError)
+async def store_error(request: Request, exc: StoreError):
+    logging.getLogger("api").error("%s", exc)
+    return JSONResponse({"detail": "storage is unavailable"}, status_code=503)

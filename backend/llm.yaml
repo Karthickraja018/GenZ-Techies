@@ -1,0 +1,35 @@
+# LLM lanes and role chains. Limits are free-tier figures collected 2026-11-27;
+# CHECK THEM in Google AI Studio and https://console.groq.com/settings/limits and correct this file.
+settings:
+  headroom: 0.8     # use at most this fraction of each per-minute limit
+  max_wait: 10      # seconds: if the preferred lane is busier than this, try the next one
+  deadline: 120     # seconds: give up on one request after this long
+
+lanes:
+  gemini_lite:
+    adapter: gemini
+    model: gemini-3.5-flash-lite
+    key_env: GEMINI_API_KEY
+    vision: true
+    image_tokens: 1100   # estimate only; real usage replaces it after each call
+    rpm: 15
+    tpm: 250000
+
+  groq_qwen:
+    adapter: openai_compat
+    base_url: https://api.groq.com/openai/v1
+    model: qwen/qwen3.8-27b      # preview model: may be withdrawn at short notice
+    key_env: GROQ_API_KEY
+    vision: true
+    max_images: 3
+    image_tokens: 2048
+    rpm: 30
+    tpm: 8000
+    extra:
+      reasoning_effort: none     # no thinking tokens, saves the small TPM budget
+
+roles:
+  decide:  [gemini_lite, groq_qwen]
+  audit:   [gemini_lite, groq_qwen]
+  persona: [gemini_lite, groq_qwen]
+  write:   [gemini_lite, groq_qwen]
