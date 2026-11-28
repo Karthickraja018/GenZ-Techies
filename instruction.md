@@ -82,7 +82,20 @@ start again.
 team used the product for the last 30 days: four accounts (owner, two members, viewer; one password, printed at the
 end), four projects, about 15 runs spread over 20 working days, v1 to v2 fix verification, reviews and weekly
 hand-offs. It runs the app under a simulated clock, so no other server may use the same store while it runs. It only
-adds data and refuses to run twice. Mock decisions take 20 to 40 minutes.
+adds data and refuses to run twice. Mock decisions take about 6 minutes.
+
+## Record the demo video
+
+With the API and the frontend running, from `backend/` in PowerShell:
+
+```powershell
+$env:DEMO_EMAIL = "demo.owner@example.com"; $env:DEMO_PASSWORD = "<owner password>"
+python record_demo.py                      # live LLM run (v1, 3 twins), then a tour of the results
+python record_demo.py --run <run id>       # fallback: tour an existing run, no LLM quota
+```
+
+The browser is recorded without sound, with captions on screen; the `.webm` file is written to `demo-recordings/`
+(not committed). Add `--headed` to watch it while it records. The tour accepts one pending finding.
 
 ## Set up Supabase
 1. Create a project; open the SQL editor; run `backend/supabase/schema.sql`, then

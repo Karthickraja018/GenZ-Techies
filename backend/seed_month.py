@@ -12,7 +12,7 @@ working day of the last 30 days (run ids, created_at, reviews, knowledge revisio
 browser runs on the bundled demo shop, so replays and screenshots exist. It only ADDS data: one new workspace
 ("Brightcart Retail - UX QA") with four accounts, four projects, an application, a custom journey, twins,
 about 15 runs, reviews, tester knowledge and cluster reviews. Existing workspaces are not touched.
-It refuses to run twice (the owner account already exists). Takes 20 to 40 minutes with mock decisions.
+It refuses to run twice (the owner account already exists). Takes about 6 minutes with mock decisions.
 """
 import argparse
 import asyncio
@@ -362,14 +362,14 @@ async def seed(team: Team, app, shop: str, clock: Clock, decider: str):
     await maya.post(f"/api/runs/{queued}/cancel")
     print(f"      cancelled {queued}")
 
-    print(f"[{clock.at(18, '11:00')}] Accessibility regression (partly reviewed)")
-    r14 = await run(await team("arjun"), "run 14: a11y checkout v2", journey="buy", version="v2", twins=a11y_twins,
-                    project_id=a11y)
+    print(f"[{clock.at(18, '11:00')}] Accessibility check of the legacy v1 checkout, still live (partly reviewed)")
+    r14 = await run(await team("arjun"), "run 14: a11y checkout v1 (legacy)", journey="buy", version="v1",
+                    twins=a11y_twins, project_id=a11y)
     clock.at(18, "16:00")
     await triage(await team("sofia"), r14["run_id"], accept=1)
 
-    print(f"[{clock.at(19, '10:30')}] Latest checkout run, waiting for review")
-    await run(await team("arjun"), "run 15: checkout v2, twins (unreviewed)", journey="buy", version="v2",
+    print(f"[{clock.at(19, '10:30')}] Latest run on the legacy v1 checkout, waiting for review")
+    await run(await team("arjun"), "run 15: checkout v1 legacy, twins (unreviewed)", journey="buy", version="v1",
               twins=twins, project_id=checkout)
     clock.at(19, "16:30")
     await (await team("daniel")).get("/api/dashboard")

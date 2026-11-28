@@ -63,6 +63,6 @@ bottom of this file.
 | 2 | Merge findings about the same element; repeat history and baseline sessions |
 | 3 | Deploy (Render with `SECRET_KEY`, Vercel with `VITE_API_URL`), then set `ALLOW_SIGNUP=0` |
 | 4 | Connect Jira and export one accepted finding |
-| 5 | Record a fallback run; rehearse the Day-1 / Day-2 demo |
+| 5 | Rehearse the Day-1 / Day-2 demo. Videos recorded 2026-11-28 with `backend/record_demo.py` (live run `20261128-053908-buy-v1-5bc7`, 3 m 54 s; fallback tour of run C, 1 m 52 s) in `demo-recordings/` |
 
 Last full run: 2026-11-28, 85 passed and the browser test failed to start its servers while other work was running; the browser test then passed alone.
