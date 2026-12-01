@@ -4,12 +4,16 @@ import base64
 import httpx
 
 from ..base import Lane, LLMRequest, LLMResult, ProviderError
-from .common import post_json
+from .common import get_json, post_json
 
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 
 
 class GeminiProvider:
+    async def list_models(self, client: httpx.AsyncClient, base_url: str, key: str) -> set[str]:
+        data = await get_json(client, f"{base_url or BASE_URL}/models?pageSize=1000", {"x-goog-api-key": key})
+        return {m.get("name", "").removeprefix("models/") for m in data.get("models", [])}
+
     async def complete(self, client: httpx.AsyncClient, lane: Lane, key: str, req: LLMRequest) -> LLMResult:
         parts = [{"text": req.prompt}]
         parts += [{"inlineData": {"mimeType": i.mime, "data": base64.b64encode(i.data).decode()}} for i in req.images]
@@ -32,4 +36,6 @@ class GeminiProvider:
             raise ProviderError(f"empty or blocked reply: {str(data)[:160]}", retry_after=2.0) from e
         if not text:
             raise ProviderError("reply had no text", retry_after=2.0)
-        return LLMResult(text, data.get("usageMetadata", {}).get("totalTokenCount"))
+        usage = data.get("usageMetadata", {})
+        return LLMResult(text, usage.get("totalTokenCount"), usage.get("promptTokenCount"),
+                         usage.get("candidatesTokenCount"), usage.get("cachedContentTokenCount"))

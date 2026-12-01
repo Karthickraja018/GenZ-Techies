@@ -10,7 +10,6 @@ Network, console and navigation events are recorded alongside (see network.py).
 
 Outcomes: completed | abandoned | blocked (persona results) and error (our failure, never a UX finding).
 """
-import json
 import logging
 import os
 import time
@@ -19,7 +18,7 @@ from typing import Awaitable, Callable
 from playwright.async_api import Browser, Page
 
 from ..behaviour.observations import page_of
-from . import a11y
+from ..llm.ledger import BudgetExceeded
 from .actions import NEEDS_TARGET, validate
 from .network import Recorder
 from .observer import observe
@@ -141,7 +140,6 @@ async def run_persona(browser: Browser, persona: dict, journey: dict, decider, b
     """
     opts = options or {}
     events, history = [], []
-    a11y_results, a11y_checks, keyboard, reflow = {}, {}, {}, {}
     run = {"outcome": "abandoned", "reason": "step limit reached"}
     started = time.time()
     ctx = None
@@ -159,28 +157,9 @@ async def run_persona(browser: Browser, persona: dict, journey: dict, decider, b
 
     async def arrived(step: int):
         """The goal page, so replay ends on what the persona finally saw."""
-        await scan(page.url)
         name, _ = await shot(f"step_{step:02d}_final")
         await record({"step": step, "persona": persona["id"], "url": page.url, "action": "arrived",
                       "result": "ok", "screenshot": name, "at": _now_ms()})
-
-    async def scan(url: str):
-        if url in a11y_results:
-            return
-        try:
-            a11y_results[url], a11y_checks[url] = await a11y.scan(page)
-        except Exception as e:
-            a11y_results[url] = [{"id": "scan-error", "impact": None, "help": str(e)[:120], "nodes": [], "node_count": 0}]
-        try:
-            reflow[url] = {"overflow_px": await a11y.overflow(page), "zoom": persona["browser"]["zoom"],
-                           "viewport": persona["browser"].get("viewport") or {"width": 1100, "height": 750}}
-        except Exception:
-            pass
-        if persona["browser"]["keyboard_only"]:
-            try:
-                keyboard[url] = await a11y.keyboard_audit(ctx, url, _timeout_ms())
-            except Exception as e:
-                keyboard[url] = {"error": str(e)[:160]}
 
     try:
         viewport = persona["browser"].get("viewport") or {"width": 1100, "height": 750}
@@ -217,7 +196,6 @@ async def run_persona(browser: Browser, persona: dict, journey: dict, decider, b
                 break
             recorder.step = step
             state = await observe(page)
-            await scan(state["url"])
             name, image = await shot(f"step_{step:02d}")
             ev = {"step": step, "url": state["url"], "errors_visible": state["errors"], "persona": persona["id"],
                   "screenshot": name, "at": _now_ms()}
@@ -228,6 +206,11 @@ async def run_persona(browser: Browser, persona: dict, journey: dict, decider, b
             try:
                 raw, meta = await decider.decide(persona, journey, state, history, image if send_image else None)
                 action = validate(raw, state)
+            except BudgetExceeded as e:  # the run's token budget: stop here, keep what was recorded
+                ev.update(action="invalid_decision", result=f"decider error: {e}")
+                await record(ev)
+                run.update(outcome="error", reason=str(e))
+                break
             except Exception as e:  # LLM, network or validation failure: record it, never crash the run
                 bad += 1
                 log.warning("[%s] decision failed: %s", persona["id"], e)
@@ -247,7 +230,9 @@ async def run_persona(browser: Browser, persona: dict, journey: dict, decider, b
                 target_size=[target_el["w"], target_el["h"]] if target_el else None,
                 value="***" if target_el and target_el["type"] == "password" else action["value"],
                 reason=action["reason"], expected_result=action["expected_result"], confidence=action["confidence"],
-                friction_note=action["friction_note"], clarity=action["clarity"], llm=meta, saw_image=send_image,
+                friction_note=action["friction_note"], clarity=action["clarity"], llm=meta,
+                saw_image=meta.get("image", "sent" if send_image else "none") == "sent",
+                screen_note=action["screen_note"],
             )
 
             if action["action"] == "report_blocker":
@@ -295,13 +280,9 @@ async def run_persona(browser: Browser, persona: dict, journey: dict, decider, b
             after = await observe(page)
             ev["url_after"] = after["url"]
             ev["new_errors"] = [m for m in after["errors"] if m not in state["errors"]]
-            if ev["new_errors"]:  # which fields were empty, and is the message tied to a field?
+            if ev["new_errors"]:  # which fields were empty at the time
                 ev["empty_fields"] = [e["name"] for e in after["elements"]
                                       if e["tag"] in ("input", "textarea", "select") and not e["filled"]][:8]
-                try:
-                    ev["error_link"] = await a11y.error_link(page)
-                except Exception:
-                    pass
             ev["no_visible_change"] = (after["url"] == state["url"] and after["text"] == state["text"]
                                        and action["action"] == "click")
             look_again = ev["no_visible_change"]
@@ -339,6 +320,5 @@ async def run_persona(browser: Browser, persona: dict, journey: dict, decider, b
         "persona": persona["id"], "journey": journey["id"], **run,
         "steps": sum(e["action"] != "arrived" for e in events),
         "duration_s": round(time.time() - started, 1), "events": events,
-        "a11y": json.loads(json.dumps(a11y_results)), "a11y_checks": a11y_checks,
-        "keyboard": keyboard, "reflow": reflow, **recorder.result(),
+        **recorder.result(),
     }

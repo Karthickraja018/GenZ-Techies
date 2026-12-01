@@ -13,9 +13,10 @@ from urllib.parse import urlsplit
 import httpx
 from playwright.async_api import async_playwright
 
-from . import aggregate, config, findings, knowledge, security
+from . import aggregate, config, findings, knowledge, llm_keys, security
 from .agent.agent import run_persona
-from .agent.deciders import LLMDecider, MockDecider
+from .agent.deciders import LLMDecider
+from .llm import ledger as ledgers
 from .behaviour import memory
 from .store import Store
 
@@ -64,7 +65,7 @@ async def _run_personas(store, run, personas, journey, decider, base_url, extern
             async with slots:
                 pid = persona["id"]
                 base = {"persona": pid, "journey": journey["id"], "snapshot": persona,
-                        "outcome": None, "reason": "", "steps": 0, "duration_s": 0, "a11y": {}}
+                        "outcome": None, "reason": "", "steps": 0, "duration_s": 0}
                 if await cancelled():
                     result = {**base, "outcome": "error", "reason": "run cancelled before this participant started",
                               "events": []}
@@ -86,7 +87,6 @@ async def _run_personas(store, run, personas, journey, decider, base_url, extern
                     options["headers"] = {"X-PP-Session": session}  # only ever sent to our own demo shop
                 result = await run_persona(browser, persona, journey, decider, base_url, save_shot, on_step,
                                            options=options)
-                result["name"] = persona.get("name")  # for readable finding titles
                 if guard and guard.blocked:
                     result["blocked_requests"] = guard.blocked[:20]
                 if not external:
@@ -108,22 +108,73 @@ def journey_of(req: dict) -> dict:
     return req.get("journey_snapshot") or config.journeys()[req["journey"]]
 
 
+def participants(req: dict) -> list[dict]:
+    """The participants a run used, as frozen when it was created."""
+    snapshots, brief = req.get("twin_snapshots"), req.get("briefing")
+    if snapshots:
+        personas = [{**snapshots[i]["persona"], "history_context": snapshots[i]["context"]} for i in req["twins"]]
+    else:
+        library = config.personas()
+        personas = [library[i] for i in req["personas"]]
+    return [{**p, "briefing": brief} if brief and brief.get("text") else p for p in personas]
+
+
+async def analyse_and_save(store: Store, run: dict, results: list[dict], llm) -> dict:
+    """Findings, knowledge links and clusters for a finished run. Raises FindingsError when nothing was analysed."""
+    run_id = run["id"]
+    try:
+        earlier = await knowledge.earlier_issues(store, run)
+    except Exception:
+        log.exception("earlier issues unavailable for run %s", run_id)
+        earlier = []
+
+    async def load_shot(persona_id, name):
+        return await store.get_screenshot(run_id, persona_id, name)
+
+    people = {p["id"]: p for p in participants(run["request"])}
+    report = await findings.build(results, journey_of(run["request"]), llm, people, earlier, load_shot)
+    try:
+        report["knowledge"] = await knowledge.link_findings(store, run, report)
+    except Exception:
+        log.exception("knowledge linking failed for run %s", run_id)
+    await store.save_report(run_id, report)
+    try:
+        await aggregate.aggregate(store, run, report, llm, force=True)
+    except Exception:
+        log.exception("aggregation failed for run %s", run_id)
+    return report
+
+
+async def reanalyse(store: Store, run: dict, gateway) -> dict:
+    """New findings for a finished run from its stored evidence. No browser runs and no decision is repeated."""
+    llm = await llm_keys.gateway_for(store, gateway, run["request"].get("workspace_id") or "default")
+    results = [p for p in await store.get_persona_runs(run["id"]) if p.get("outcome")]
+    ledger = ledgers.TokenLedger(kind="reanalysis")
+    with ledgers.use(ledger):
+        try:
+            report = await analyse_and_save(store, run, results, llm)
+        finally:
+            await ledgers.save(store, run["id"], ledger)
+    await store.update_run(run["id"], finding_count=report["total_findings"])
+    return report
+
+
 async def execute_run(store: Store, run: dict, gateway, base_url: str) -> None:
     """Never raises: failures are written to the run record. `base_url` is used for built-in targets."""
+    with ledgers.use(ledgers.TokenLedger()) as ledger:
+        await _execute(store, run, gateway, base_url, ledger)
+
+
+async def _execute(store: Store, run: dict, gateway, base_url: str, ledger) -> None:
     run_id, req = run["id"], run["request"]
     beat = asyncio.create_task(_heartbeat(store, run_id))
+    decider = None
     try:
         journey = journey_of(req)
         target = req.get("target")
-        snapshots = req.get("twin_snapshots")
-        brief = req.get("briefing")
-        if snapshots:  # frozen when the run was created
-            personas = [{**snapshots[i]["persona"], "history_context": snapshots[i]["context"]} for i in req["twins"]]
-        else:
-            library = config.personas()
-            personas = [library[i] for i in req["personas"]]
-        personas = [{**p, "briefing": brief} if brief and brief.get("text") else p for p in personas]
-        decider = MockDecider() if req["decider"] == "mock" else LLMDecider(gateway)
+        personas = participants(req)
+        llm = await llm_keys.gateway_for(store, gateway, req.get("workspace_id") or "default")
+        decider = LLMDecider(llm)
         results = await asyncio.wait_for(
             _run_personas(store, run, personas, journey, decider, target["base_url"] if target else base_url,
                           external=bool(target)),
@@ -136,24 +187,12 @@ async def execute_run(store: Store, run: dict, gateway, base_url: str) -> None:
 
         if all(r["outcome"] == "error" for r in results):
             raise RuntimeError(f"every persona hit an error, e.g. {results[0]['reason']}")
-        if snapshots:
+        if req.get("twin_snapshots"):
             try:  # learning from a run must never make the run itself fail
                 await memory.record_run(store, run, results, journey)
             except Exception:
                 log.exception("behaviour processing failed for run %s", run_id)
-        report = await findings.build(results, {journey["id"]: journey},
-                                      gateway=None if req["decider"] == "mock" else gateway)
-        try:
-            report["knowledge"] = await knowledge.link_findings(store, run, report)
-        except Exception:
-            log.exception("knowledge linking failed for run %s", run_id)
-        await store.save_report(run_id, report)
-        await store.update_run(run_id, summary=summary)
-        try:
-            done_run = {**run, "summary": summary}
-            await aggregate.aggregate(store, done_run, report, None if req["decider"] == "mock" else gateway)
-        except Exception:
-            log.exception("aggregation failed for run %s", run_id)
+        report = await analyse_and_save(store, {**run, "summary": summary}, results, llm)
         await store.update_run(run_id, status="done", finding_count=report["total_findings"], finished_at=time.time())
     except Exception as e:
         log.exception("run %s failed", run_id)
@@ -164,3 +203,7 @@ async def execute_run(store: Store, run: dict, gateway, base_url: str) -> None:
             log.exception("could not record the failure of run %s", run_id)
     finally:
         beat.cancel()
+        try:
+            await ledgers.save(store, run_id, ledger, getattr(decider, "notes", None))
+        except Exception:
+            log.exception("token usage of run %s was not saved", run_id)

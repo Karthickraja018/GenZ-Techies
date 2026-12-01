@@ -183,5 +183,10 @@ class LocalStore:
     async def list_records(self, kind):
         return sorted(self._read(self._records_file(kind), {}).values(), key=lambda r: (r["created_at"], r["id"]))
 
+    async def delete_record(self, kind, record_id):
+        async with self._lock:
+            path = self._records_file(kind)
+            self._write(path, {k: v for k, v in self._read(path, {}).items() if k != record_id})
+
     async def close(self):
         pass

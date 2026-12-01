@@ -1,5 +1,8 @@
 # Live demo report, 2026-11-28
 
+> **Historical.** Written before 2026-12-01, when findings were detected by rules. Findings now come from the LLM
+> only, so the finding counts and rule names below no longer apply.
+
 Real LLM, real browser, history stored in Supabase (workspace **Live Demo**, project **Checkout: live LLM demo**),
 run on one Windows machine against the local demo shop. Everything below was measured in this session; small samples
 are marked as such.

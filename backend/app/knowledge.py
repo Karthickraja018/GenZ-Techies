@@ -1,16 +1,15 @@
 """Human tester knowledge: notes, known issues, handoffs, briefings before a run, and continuity after it.
 
 Knowledge items are records of kind "knowledge", scoped to a workspace and (usually) a project. Earlier
-reviews are read from earlier runs' reports, never copied. Nothing is suppressed: a match only links new
-evidence and adds context for the reviewer.
+reviews are read from earlier runs' reports, never copied. Whether a new finding is the same problem as a known issue
+or an earlier finding is judged by the model that wrote it (it reuses that issue's key). Nothing is suppressed: a
+match only links new evidence and adds context for the reviewer.
 """
 import asyncio
 import logging
-import re
 import time
 
 from . import findings
-from .findings.engine import finding_key
 
 log = logging.getLogger("knowledge")
 
@@ -20,6 +19,7 @@ NOTE_STATES = ("active", "archived")
 MAX_BRIEFING_ITEMS = 10
 MAX_BRIEFING_CHARS = 1800
 PREVIOUS_RUNS = 10
+MAX_EARLIER_ISSUES = 30
 SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3, None: 4}
 HEADER = ("PRIOR KNOWLEDGE from human testers and earlier sessions of this project. It may be out of date: "
           "check the current screen. Never skip a step or give up because of it; a known issue may be fixed now.")
@@ -115,12 +115,24 @@ def prompt_block(brief: dict | None) -> str:
     return brief["text"] + "\n\n" if brief and brief.get("text") else ""
 
 
-WORDS = re.compile(r"[a-z0-9]{3,}")
+def issue_key(issue: dict) -> str:
+    """The finding key a known issue is matched by; issues written by hand get one of their own."""
+    return issue.get("finding_key") or f"issue:{issue['id']}"
 
 
-def _similar(a: str, b: str) -> float:
-    x, y = set(WORDS.findall(a.lower())), set(WORDS.findall(b.lower()))
-    return len(x & y) / len(x | y) if x and y else 0.0
+async def earlier_issues(store, run: dict) -> list[dict]:
+    """Problems already known before this run, offered to the model so it can say "this is the same one"."""
+    req = run["request"]
+    workspace_id, project_id = req.get("workspace_id") or "default", req.get("project_id")
+    found: dict[str, dict] = {}
+    if project_id:
+        for i in await items(store, workspace_id, project_id, application_id=req.get("application_id")):
+            if i["item_type"] == "known_issue":
+                found.setdefault(issue_key(i), {"key": issue_key(i), "page": i.get("page") or "any page",
+                                                "title": f"{i['title']}. {i['content']}"[:240]})
+    for _, f in await earlier_findings(store, workspace_id, project_id, req["journey"], before=run["created_at"]):
+        found.setdefault(f["key"], {"key": f["key"], "page": f["page"], "title": f["title"]})
+    return [{"ref": f"E{n}", **issue} for n, issue in enumerate(list(found.values())[:MAX_EARLIER_ISSUES], 1)]
 
 
 async def link_findings(store, run: dict, report: dict) -> dict:
@@ -140,32 +152,26 @@ async def link_findings(store, run: dict, report: dict) -> dict:
                                   "same_version": prev_run["request"]["version"] == version}
     now, linked, touched = time.time(), 0, {}
     for f in report["findings"]:
-        f.setdefault("key", finding_key(f))
         if f["key"] in rejected:
             f["previously_rejected"] = rejected[f["key"]]
-        exact = next((i for i in issues if i.get("finding_key") == f["key"]), None)
-        match, confidence, basis = exact, 0.9, "same rule, page and element"
-        if not exact:
-            scored = [(_similar(f["title"], f"{i['title']} {i['content']}"), i) for i in issues
-                      if not i.get("finding_key") and (not i.get("page") or i["page"] == f["page"])]
-            best = max(scored, key=lambda s: s[0], default=(0, None))
-            if best[0] >= 0.35:
-                match, confidence, basis = best[1], round(best[0], 2), "similar wording on the same page; review"
+        match = next((i for i in issues if issue_key(i) == f["key"]), None)
         if not match:
             continue
         linked += 1
         f["known_issue"] = {"id": match["id"], "title": match["title"], "status": match["status"],
-                            "confidence": confidence, "basis": basis}
+                            "basis": "the reviewing model judged it the same problem; check it"}
         if match["status"] in ("fixed", "verified"):
             f["known_issue"]["note"] = (f"Marked {match['status']} but observed again on version {version}: "
                                         "re-evaluate (possible regression).")
         issue = touched.setdefault(match["id"], match)
         issue.setdefault("evidence", []).append({"run_id": run["id"], "finding_id": f["id"], "version": version,
-                                                 "at": now, "confidence": confidence})
+                                                 "at": now})
     keys_now = {f["key"] for f in report["findings"]}
-    for issue in issues:  # issues that did not appear: a candidate for verification, never automatic
-        if issue.get("finding_key") and issue["finding_key"] not in keys_now and issue["status"] in ("fixed", "open",
-                                                                                                    "in_progress"):
+    # an issue that did not appear is a candidate for verification, never an automatic one; if a session went
+    # unanalysed, its absence shows nothing
+    for issue in [] if report.get("warnings") else issues:
+        if issue.get("finding_key") and issue["finding_key"] not in keys_now and issue["status"] in (
+                "fixed", "open", "in_progress"):
             issue = touched.setdefault(issue["id"], issue)
             issue.setdefault("absent_in", []).append({"run_id": run["id"], "version": version, "at": now})
     for issue in touched.values():

@@ -1,9 +1,9 @@
 """Run a journey from the command line (no API server needed). Results go to runs/<run_id>/.
 
 Usage (from backend/):
-  python run_agent.py --journey buy --decider mock
-  python run_agent.py --journey register --decider llm --personas first_time,impatient
---decider llm needs GEMINI_API_KEY and/or GROQ_API_KEY (environment or backend/.env).
+  python run_agent.py --journey buy
+  python run_agent.py --journey register --personas first_time,impatient
+Needs an LLM API key: GEMINI_API_KEY and/or GROQ_API_KEY (environment or backend/.env), or one added in the app.
 """
 import argparse
 import asyncio
@@ -16,7 +16,7 @@ import threading
 import time
 import urllib.parse
 
-from app import config, demo_api
+from app import config, demo_api, llm_keys
 from app.llm import Gateway
 from app.pipeline import execute_run
 from app.runs import UnknownTwin, snapshot_twins
@@ -72,7 +72,6 @@ async def main():
     ap.add_argument("--personas", default="all")
     ap.add_argument("--twins", help="comma-separated digital twin ids (replaces --personas)")
     ap.add_argument("--no-history", action="store_true", help="with --twins: ignore behavioural history")
-    ap.add_argument("--decider", choices=["mock", "llm"], default="mock")
     ap.add_argument("--version", default="v1")
     args = ap.parse_args()
     config.load_env()
@@ -90,13 +89,14 @@ async def main():
         store, gateway = make_store(), Gateway.from_config()
     except RuntimeError as e:
         ap.error(str(e))
-    if args.decider == "llm" and not gateway.available("decide"):
-        ap.error("no LLM API key set (GEMINI_API_KEY or GROQ_API_KEY)")
+    llm = await llm_keys.gateway_for(store, gateway, "default")
+    if not (llm.available("decide") and llm.available("analyse")):
+        ap.error("no LLM API key: set GEMINI_API_KEY or GROQ_API_KEY, or add one under AI providers")
     run_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{args.journey}-{args.version}-{secrets.token_hex(2)}"
     # created as "running" so a server sharing this store does not claim it
     run = {"id": run_id, "status": "running", "summary": [], "finding_count": None, "error": None,
            "created_at": time.time(), "claimed_by": "cli", "heartbeat_at": time.time(), "finished_at": None,
-           "request": {"journey": args.journey, "personas": ids, "decider": args.decider, "version": args.version}}
+           "request": {"journey": args.journey, "personas": ids, "version": args.version}}
     if args.twins:
         try:
             snapshots = await snapshot_twins(store, ids, args.journey, not args.no_history)
@@ -112,7 +112,9 @@ async def main():
         print(" ", s)
     report = await store.get_report(run_id)
     if report:
-        print(f"{report['total_findings']} findings ({report['text_mode']})")
+        print(f"{report['total_findings']} findings ({', '.join(report['models'])})")
+        for warning in report["warnings"]:
+            print("  warning:", warning)
         for x in report["findings"][:10]:
             print(f"  {x['id']} {x['priority']:>5} {x['priority_band']:<8} {x['title']}")
     await gateway.aclose()

@@ -70,7 +70,7 @@ def analyse(result: dict, journey: dict) -> dict:
 
 
 def extract(result: dict, journey: dict, *, twin_id: str, twin_version: int, run_id: str,
-            decider: str, shop_version: str) -> list[dict]:
+            shop_version: str) -> list[dict]:
     """Observations for one persona run, all pending. A run that hit our own error yields none."""
     if result["outcome"] == "error":
         return []
@@ -85,7 +85,7 @@ def extract(result: dict, journey: dict, *, twin_id: str, twin_version: int, run
             digest = hashlib.sha256("|".join(map(str, (run_id, twin_id, *key))).encode()).hexdigest()[:20]
             obs = found[key] = {
                 "id": f"obs_{digest}", "twin_id": twin_id, "twin_version": twin_version, "run_id": run_id,
-                "journey": result["journey"], "shop_version": shop_version, "decider": decider,
+                "journey": result["journey"], "shop_version": shop_version,
                 "observation_type": kind_of, "pattern": pattern, "kind": kind, "page": page, "element": element,
                 "url": event["url"], "step_ids": [], "evidence": [], "measurement": {"occurrences": 0},
                 "confidence": confidence, "validation_status": "pending", "reviews": [], "created_at": time.time(),

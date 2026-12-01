@@ -175,7 +175,6 @@ function ObservationCard({ observation: o, open, onChange }: { observation: Obse
       <p className="row">
         <Tag>{o.kind}</Tag>
         <Tag>rule rating {o.confidence}</Tag>
-        {o.decider === "mock" && <Tag>mock run: never used as history</Tag>}
         <span className="muted small">
           <Link to={`/runs/${o.run_id}/replay?persona=${o.twin_id}&step=${o.step_ids[0]}`}>
             {o.journey} {o.shop_version}, step {o.step_ids.join(", ")}
@@ -245,7 +244,7 @@ function Metrics({ twinId }: { twinId: string }) {
             <>
               <Table
                 label="Metrics per run"
-                head={["Run", "Mode", "Outcome", "Actions", "Retries", "Repeats", "Exploration", "Recovery", "Efficiency"]}
+                head={["Run", "Outcome", "Actions", "Retries", "Repeats", "Exploration", "Recovery", "Efficiency"]}
               >
                 {all.map((r) => (
                   <tr key={r.run_id}>
@@ -258,7 +257,6 @@ function Metrics({ twinId }: { twinId: string }) {
                         {r.history_used && ", with history"}
                       </div>
                     </td>
-                    <td>{r.decider}</td>
                     <td>
                       <Badge value={r.metrics.outcome} />
                     </td>
@@ -272,7 +270,7 @@ function Metrics({ twinId }: { twinId: string }) {
                 ))}
               </Table>
               <p className="muted small">
-                "n/a" means not measurable, not zero. Compare rows only for the same journey, version and mode. Hesitation is not
+                "n/a" means not measurable, not zero. Compare rows only for the same journey and version. Hesitation is not
                 measured because timing data is not reliable.
               </p>
             </>

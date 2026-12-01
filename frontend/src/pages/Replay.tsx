@@ -273,7 +273,7 @@ export default function Replay() {
                     <StepNetwork runId={runId!} persona={person.persona} step={step as Extra} />
 
                     {(step.reason || step.friction_note) && (
-                      <Card title="Rationale recorded during the run" aside={<Tag>{step.llm?.lane === "mock" ? "mock script" : "LLM statement, not evidence"}</Tag>}>
+                      <Card title="Rationale recorded during the run" aside={<Tag>LLM statement, not evidence</Tag>}>
                         <dl className="facts">
                           <Row label="Reason" value={step.reason} />
                           <Row label="Expected" value={step.expected_result} />

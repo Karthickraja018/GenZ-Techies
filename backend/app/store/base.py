@@ -2,7 +2,7 @@
 
 A run record: {id, status, request, summary, finding_count, error, created_at, claimed_by,
 heartbeat_at, finished_at}. Status: queued -> running -> analyzing -> done | failed.
-A persona run: {persona, journey, snapshot, outcome, reason, steps, duration_s, a11y} plus `events` on read.
+A persona run: {persona, journey, snapshot, outcome, reason, steps, duration_s} plus `events` on read.
 """
 from typing import Protocol
 
@@ -65,5 +65,8 @@ class Store(Protocol):
     async def get_record(self, kind: str, record_id: str) -> dict | None: ...
     async def list_records(self, kind: str) -> list[dict]:
         """Oldest first."""
+
+    async def delete_record(self, kind: str, record_id: str) -> None:
+        """Remove for good (stored secrets). Deleting a missing record is not an error."""
 
     async def close(self) -> None: ...

@@ -4,7 +4,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from .. import security
+from .. import llm_keys, security
 from ..behaviour import compare, evolution, memory, registry
 from ..behaviour.models import CreateTwin, EditTwin, ProposalDecision, TwinProfile, ValidateObservation
 from ..llm.base import LLMError
@@ -76,7 +76,7 @@ async def create_twin(body: CreateTwin, request: Request, who: Principal = Depen
 @router.post("/api/twins/generate")
 async def generate_twin(body: Generate, request: Request, who: Principal = Depends(writer)):
     """A draft profile from a description. Not saved: the user reviews and creates it (TWIN-15)."""
-    gateway = request.app.state.gateway
+    gateway = await llm_keys.gateway_for(request.app.state.store, request.app.state.gateway, who.workspace_id)
     if not gateway.available("persona"):
         raise HTTPException(400, "no LLM API key configured, so drafts cannot be generated")
     try:

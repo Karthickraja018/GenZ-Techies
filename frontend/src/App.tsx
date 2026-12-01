@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Route, Routes, useLocation } from "react-router";
+import AiProviders from "./pages/AiProviders";
 import Analytics from "./pages/Analytics";
 import { ApplicationDetail, Applications } from "./pages/Applications";
 import Audit from "./pages/Audit";
@@ -31,7 +32,7 @@ const NAV: [string, [to: string, label: string, icon: string][]][] = [
   ["Testing", [["/runs/new", "New test run", "play"], ["/runs", "Runs and reports", "runs"], ["/findings", "All findings", "findings"]]],
   ["Intelligence", [["/twins", "Digital twins", "twins"]]],
   ["Analytics", [["/analytics", "Analytics and heatmap", "analytics"], ["/compare", "Compare runs", "compare"]]],
-  ["System", [["/settings", "Settings", "settings"], ["/audit", "Activity log", "activity"]]],
+  ["System", [["/ai-providers", "AI providers", "key"], ["/settings", "Settings", "settings"],["/audit", "Activity log", "activity"]]],
 ];
 
 export default function App() {
@@ -138,6 +139,7 @@ export default function App() {
           <Route path="/twins/:twinId/edit" element={<EditTwin />} />
           <Route path="/analytics" element={<Analytics />} />
           <Route path="/compare" element={<Compare />} />
+          <Route path="/ai-providers" element={<AiProviders />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/audit" element={<Audit />} />
           <Route

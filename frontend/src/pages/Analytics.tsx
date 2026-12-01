@@ -4,7 +4,7 @@ import { useApi, useNames } from "../hooks";
 import type { Analytics as Data, Journey, Project } from "../types";
 import { Badge, Bars, Card, Empty, Load, Page, percent, Stat, Table } from "../ui";
 
-const KEYS = ["project_id", "journey", "version", "decider", "persona"] as const;
+const KEYS = ["project_id", "journey", "version", "persona"] as const;
 // one hue, light to dark; the text colour flips so the count stays readable
 const RAMP = ["#cce3fd", "#9dc8f7", "#6aabf1", "#2370cd", "#0f4a96"];
 const shade = (rate: number) => {
@@ -49,7 +49,6 @@ export default function Analytics() {
         {filter("project_id", "Project", projects.data?.map((p) => [p.id, p.name]) ?? [])}
         {filter("journey", "Journey", journeys.data?.map((j) => [j.id, j.name]) ?? [])}
         {filter("version", "Version", [["v1", "v1"], ["v2", "v2"]])}
-        {filter("decider", "Mode", [["llm", "LLM"], ["mock", "Mock script"]])}
         {filter("persona", "Participant", stats.data?.personas.map((p) => [p, name(p)]) ?? [])}
       </div>
       <Load from={stats}>

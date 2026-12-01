@@ -13,6 +13,59 @@ export interface Status {
   worker_enabled: boolean;
   shop_versions: string[];
   max_active_runs: number;
+  token_budget: number;
+}
+
+/** `/api/llm`: this workspace's API keys and the supported models. Secrets are never included. */
+export interface LlmKey {
+  id: string | null; // null: the server's environment key
+  source: "workspace" | "server";
+  label: string;
+  hint: string | null;
+  enabled: boolean;
+  readable: boolean;
+  added_by: string | null;
+  created_at: number | null;
+  state: {
+    requests: number;
+    last_used: number | null;
+    last_error: string | null;
+    invalid: boolean;
+    resting: { model: string; seconds: number }[];
+  } | null;
+}
+
+export interface LlmProvider {
+  id: string;
+  name: string;
+  key_env: string;
+  key_url: string;
+  limit_scope: string;
+  keys: LlmKey[];
+}
+
+export interface LlmModel {
+  lane: string;
+  model: string;
+  provider: string;
+  vision: boolean;
+  rpm: number;
+  tpm: number;
+  roles: string[];
+  ready: boolean;
+}
+
+export interface LlmSetup {
+  can_store: boolean;
+  providers: LlmProvider[];
+  models: LlmModel[];
+}
+
+export interface LlmKeyCheck {
+  ok: boolean;
+  message: string;
+  available: string[];
+  missing: string[];
 }
 
 export interface Persona {
@@ -48,7 +101,6 @@ export interface Run {
   request: {
     journey: string;
     version: string;
-    decider: "mock" | "llm";
     personas: string[];
     project_id?: string | null;
     twins?: string[];
@@ -115,25 +167,30 @@ export interface ReviewEntry {
 
 export interface Finding {
   id: string;
-  rule: string;
+  key: string;
   title: string;
   category: string;
   severity: Band;
-  source: "rule" | "axe" | "llm";
+  severity_rationale: string;
   journey: string;
   page: string;
+  element: string;
   personas: string[];
   detail: string;
   evidence: { persona: string; step: number; url: string; screenshot: string | null; screenshot_url?: string }[];
-  extra: { help_url?: string; node_count?: number; examples?: string[] };
   explanation: string;
   suggested_fix: string;
   business_impact_note: string;
-  text_source: string;
-  severity_score: number;
-  business_impact: number;
-  frequency: number;
-  confidence: number;
+  model: string;
+  agreement?: { seen: number; of: number };
+  verification?: {
+    verdict: "kept" | "revised" | "dropped" | "not checked";
+    reason: string;
+    model?: string;
+    step?: number;
+    removed_participants?: string[];
+    by_participant?: Record<string, { verdict: string; reason: string; step: number }>;
+  };
   priority: number;
   priority_band: Band;
   review_status: ReviewStatus;
@@ -144,10 +201,34 @@ export interface Finding {
 }
 
 export interface FindingsReport {
-  text_mode: string;
-  weights: Record<string, number>;
+  models: string[];
   total_findings: number;
   findings: Finding[];
+  warnings: string[];
+  notes?: string[];
+  discarded?: Finding[];
+  samples?: number;
+  participants_analysed: number;
+  without_screenshots: string[];
+}
+
+export interface LlmUsageSession {
+  kind: "run" | "reanalysis";
+  started_at: number;
+  budget: number;
+  spent: number;
+  share: number;
+  calls: number;
+  failed: number;
+  cached: number;
+  screen_notes: number;
+  counters: Record<string, number>;
+  by_task: Record<string, { calls: number; failed: number; tokens: number; cached: number; images: number }>;
+}
+
+export interface LlmUsage {
+  sessions: LlmUsageSession[];
+  screen_notes: Record<string, { note: string; page: string; by: string; model: string }>;
 }
 
 export interface RunMetrics {
@@ -201,7 +282,6 @@ export interface Observation {
   run_id: string;
   journey: string;
   shop_version: string;
-  decider: string;
   observation_type: string;
   pattern: string;
   kind: "measured" | "inferred";
@@ -220,7 +300,6 @@ export interface Observation {
 export interface TwinMetricRow {
   run_id: string;
   journey: string;
-  decider: string;
   shop_version: string;
   twin_version: number;
   history_used: boolean;
@@ -282,7 +361,6 @@ export interface Dashboard {
     journey: string;
     journey_name?: string;
     version: string;
-    decider: string;
     project_id: string | null;
     project_name: string | null;
     outcomes: Counts<Outcome>;
@@ -304,7 +382,6 @@ export interface ObservationBrief {
   page: string;
   element: string | null;
   confidence: number;
-  decider: string;
   created_at: number;
 }
 
@@ -370,7 +447,7 @@ export interface Comparison {
 }
 
 export interface BriefFinding {
-  rule: string;
+  key: string;
   page: string;
   title: string;
   severity: Band;
@@ -431,7 +508,7 @@ export interface KnowledgeEntry {
   created_at: number;
   updated_at: number;
   revisions: { at: number; by: { name: string }; reason: string; changes: Record<string, [unknown, unknown]> }[];
-  evidence: { run_id: string; finding_id: string; version: string; at: number; confidence: number }[];
+  evidence: { run_id: string; finding_id: string; version: string; at: number }[];
   absent_in: { run_id: string; version: string; at: number }[];
   verification?: { run_id: string | null; reviewer_confirmed: boolean; by: { name: string }; at: number };
 }
@@ -463,20 +540,18 @@ export interface Cluster {
   id: string;
   title: string;
   key: string[];
-  members: { finding_id: string; rule: string; title: string; page: string; personas: string[]; severity: Band; membership_confidence: number }[];
+  members: { finding_id: string; title: string; page: string; personas: string[]; severity: Band }[];
   removed_members?: Cluster["members"];
   personas: string[];
   pages: string[];
   frequency: { participants: number; of: number };
   impacts: Record<string, { findings: string[]; summary: string; outcome: Outcome | null; evidence: { finding_id: string; step: number }[] }>;
   priority_score: number;
-  priority_factors: Record<string, number | boolean>;
   root_cause_hypothesis: string | null;
   hypothesis_source: string | null;
   recommendation: string;
   divergence: string | null;
   accessibility_specific: boolean;
-  uncertain: boolean;
   review_status: string;
   review_history: { status: string; comment: string; by: { name: string }; at: number }[];
 }

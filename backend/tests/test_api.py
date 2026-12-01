@@ -1,4 +1,4 @@
-"""End to end: real server process, queue worker, mock decider, local store."""
+"""End to end: real server process, queue worker, local store; the LLM is replaced by test doubles."""
 import os
 import socket
 import subprocess
@@ -19,8 +19,7 @@ def api(tmp_path_factory):
         port = s.getsockname()[1]
     env = {**os.environ, "PORT": str(port), "RUNS_DIR": str(tmp_path_factory.mktemp("runs")),
            "RUN_TOKEN": "secret", "SUPABASE_URL": "", "SUPABASE_KEY": "", "WORKER_ENABLED": "1"}
-    server = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port)],
-                              cwd=BACKEND, env=env)
+    server = subprocess.Popen([sys.executable, "tests/fake_server.py"], cwd=BACKEND, env=env)
     client = httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=30, headers={"X-Run-Token": "secret"})
     try:
         for _ in range(60):
@@ -41,16 +40,16 @@ NO_AUTH = {"X-Run-Token": ""}
 
 
 def test_guards(api):
-    assert api.post("/api/runs", json={"decider": "mock"}, headers=NO_AUTH).status_code == 401
-    assert api.post("/api/runs", json={"decider": "mock", "personas": ["nobody"]}, headers=AUTH).status_code == 400
-    assert api.post("/api/runs", json={"decider": "mock", "personas": []}, headers=AUTH).status_code == 422
+    assert api.post("/api/runs", json={}, headers=NO_AUTH).status_code == 401
+    assert api.post("/api/runs", json={"personas": ["nobody"]}, headers=AUTH).status_code == 400
+    assert api.post("/api/runs", json={"personas": []}, headers=AUTH).status_code == 422
     assert api.post("/api/runs", json={"version": "v3"}, headers=AUTH).status_code == 400
     assert api.get("/api/runs/..%2F..").status_code == 404
     assert api.get("/screenshots/x/y/..%2Frun.json").status_code == 404
 
 
 def test_full_run(api):
-    ids = [api.post("/api/runs", json={"decider": "mock", "journey": "register"}, headers=AUTH).json()["run_id"]
+    ids = [api.post("/api/runs", json={"journey": "register"}, headers=AUTH).json()["run_id"]
            for _ in range(2)]
     assert len(set(ids)) == 2  # same second, still unique
     run_id = ids[1]
@@ -100,13 +99,13 @@ def test_twin_management(api):
     assert api.get("/api/twins/custom/history").json() == api.get("/api/twins/custom/metrics").json() == []
     assert api.get("/api/twins/nobody").status_code == 404
     for bad in ({"twins": ["nobody"]}, {"twins": ["custom"], "personas": ["first_time"]}, {"twins": ["../x"]}):
-        assert api.post("/api/runs", json={"decider": "mock", **bad}, headers=AUTH).status_code == 400, bad
+        assert api.post("/api/runs", json={**bad}, headers=AUTH).status_code == 400, bad
 
 
 def test_twin_runs_validation_and_comparison(api):
     ids = []
     for _ in range(2):
-        body = {"decider": "mock", "journey": "buy", "twins": ["impatient"]}
+        body = {"journey": "buy", "twins": ["impatient"]}
         ids.append(api.post("/api/runs", json=body, headers=AUTH).json()["run_id"])
         run = wait_for(api, ids[-1])
     assert run["request"]["twin_snapshots"]["impatient"]["persona"]["twin"]["version"] == 1
@@ -119,7 +118,7 @@ def test_twin_runs_validation_and_comparison(api):
     assert api.post(url, json={"decision": "accepted"}, headers=AUTH).json()["validation_status"] == "accepted"
     assert api.get("/api/twins/impatient/history?status=accepted").json()[0]["id"] == history[0]["id"]
     assert len(api.get("/api/twins/impatient/metrics").json()) == 2
-    assert api.get("/api/twins/impatient/proposals").json() == []  # mock history never evolves a twin
+    assert api.get("/api/twins/impatient/proposals").json() == []  # one validated session is not enough
     assert api.post("/api/twins/impatient/proposals/prop_x/decision",
                     json={"decision": "approved", "reason": "r"}, headers=AUTH).status_code == 404
     diff = api.get(f"/api/runs/{ids[0]}/compare/{ids[1]}").json()

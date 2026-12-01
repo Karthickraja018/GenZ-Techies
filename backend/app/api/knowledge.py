@@ -96,7 +96,7 @@ async def _create(request: Request, who: Principal, project_id: str | None, body
             "revisions": [], "evidence": [], "absent_in": []}
     if body.item_type == "known_issue" and body.run_id and body.finding_id:
         item["evidence"].append({"run_id": body.run_id, "finding_id": body.finding_id, "version": data["app_version"],
-                                 "at": now, "confidence": 1.0})
+                                 "at": now})
     await store.save_record("knowledge", item)
     await audit(store, who, f"knowledge.{body.item_type}.created", f"knowledge:{item['id']}", body.title)
     return item
@@ -202,8 +202,8 @@ async def search(project_id: str, request: Request, q: str = "", who: Principal 
         text = f"{f['title']} {f['detail']} {f.get('review_comment', '')}".lower()
         if all(w in text for w in words):
             hits.append({"type": "finding", "id": f"{run['id']}/{f['id']}", "title": f["title"],
-                         "status": f["review_status"], "source_type": "deterministic_check" if f["source"] != "llm"
-                         else "llm_inference", "version": run["request"]["version"], "at": run["created_at"],
+                         "status": f["review_status"], "source_type": "llm_inference",
+                         "version": run["request"]["version"], "at": run["created_at"],
                          "comment": f.get("review_comment"), "link": f"/runs/{run['id']}/findings?finding={f['id']}"})
     return sorted(hits, key=lambda h: -h["at"])[:100]
 

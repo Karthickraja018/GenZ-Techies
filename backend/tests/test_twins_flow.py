@@ -5,34 +5,36 @@ import json
 import re
 import time
 
-from app.agent.deciders import MockDecider
 from app.behaviour import compare, context, memory, registry
 from app.behaviour.models import TwinProfile
 from app.llm.gateway import Meta
 from app.pipeline import execute_run
 from app.runs import snapshot_twins
 from app.store import LocalStore
+from fakes import FakeLLM, ScriptedUser
 from run_agent import serve_shop
 
 ELEMENT = re.compile(r"^  \[(\d+)\] <([a-z]+)(?:/[^>]+)?> '(.*?)'( value=.*)?$", re.M)
 
 
-class FakeGateway:
-    def __init__(self):
-        self.prompts = []
+class FakeGateway(FakeLLM):
+    """Also decides each action, from the prompt alone."""
 
-    def available(self, role):
-        return []
+    def __init__(self):
+        super().__init__()
+        self.decisions = []
 
     async def complete(self, role, schema, system, prompt, check=None, **kwargs):
-        self.prompts.append(prompt)
+        if role != "decide":
+            return await super().complete(role, schema, system, prompt, check=check, **kwargs)
+        self.decisions.append(prompt)
         state = {"url": re.search(r"URL: (\S+)", prompt).group(1),
                  "elements": [{"id": int(i), "tag": tag, "name": name, "placeholder": name, "filled": bool(value)}
                               for i, tag, name, value in ELEMENT.findall(prompt)]}
         history = json.JSONDecoder().raw_decode(prompt.split("RECENT HISTORY:\n")[1])[0]
         journey = {"id": "buy", "test_data": json.JSONDecoder().raw_decode(
             prompt.split("TEST DATA you may use: ")[1])[0]}
-        action = schema.model_validate(MockDecider()._choose(journey, state, history))
+        action = schema.model_validate(ScriptedUser().choose(journey, state, history))
         check(action)
         return action, Meta("fake", "fake", None, 0)
 
@@ -47,7 +49,7 @@ class CountingStore(LocalStore):
 
 async def session(store, shop, run_id, use_history=True):
     gateway = FakeGateway()
-    request = {"journey": "buy", "personas": ["first_time"], "twins": ["first_time"], "decider": "llm",
+    request = {"journey": "buy", "personas": ["first_time"], "twins": ["first_time"],
                "version": "v1", "use_history": use_history,
                "twin_snapshots": await snapshot_twins(store, ["first_time"], "buy", use_history)}
     await store.create_run({"id": run_id, "status": "running", "request": request, "summary": [], "error": None,
@@ -57,7 +59,7 @@ async def session(store, shop, run_id, use_history=True):
     await execute_run(store, await store.get_run(run_id), gateway, shop)
     done = await store.get_run(run_id)
     assert done["status"] == "done", done["error"]
-    return done, gateway.prompts
+    return done, gateway.decisions
 
 
 def test_second_session_receives_only_accepted_history(tmp_path):

@@ -32,9 +32,9 @@ backend/
     insights.py        read-only summaries for dashboard, analytics and heatmap
     worker.py          claims queued runs
     pipeline.py        one run: personas -> findings -> report
-    llm/               base, gateway, limiter, providers/
-    agent/             agent (loop), deciders, actions, observer, a11y
-    findings/          engine (rules, merge, score, writer), report (markdown)
+    llm/               base, gateway (routing, fitting), limiter, ledger (token budget), images, providers/
+    agent/             agent (loop), deciders, context (decision prompts), actions, observer, network
+    findings/          engine (analyse, second opinion, merge, verify), digest (evidence), report
     behaviour/         digital twins, observations, metrics, context, evolution, comparison
     runs.py            twin snapshots for a run
     store/             base (contract), local, supabase
@@ -43,6 +43,7 @@ backend/
   supabase/            schema.sql and migrations/
   tests/
   run_agent.py         command-line runner
+  eval/eval_findings.py  scores findings against demo-shop/planted_issues.json
 demo-shop/             v1 flawed target, v2 corrected, planted_issues.json
 frontend/              React + TypeScript + Vite: src/pages, api.ts (only backend access)
 ```
@@ -53,19 +54,27 @@ All model calls go through `Gateway.complete(role, Schema, system, prompt, image
 
 | Step | Behaviour | State |
 |---|---|---|
-| Choose a lane | First lane in the role's chain that has a key and is free within `max_wait` | built |
-| Pace | Per-lane request spacing and a 60 s token window, at 80% of the limit | built |
+| Fit | Per lane, drop screenshots (least important last) until the estimate fits its per-minute budget and `max_images` (task profile in `llm.yaml` `tasks`); skip a lane it cannot fit, and lanes without vision when the task requires it | built |
+| Choose a lane | First lane in the role's chain with a key that is free within `max_wait`; `avoid` moves lanes to the end (second opinions) | built |
+| Choose a key | The lane's key that is free soonest; ties go to the earlier one: workspace keys in the order added, then the server's | built |
+| Pace | Per key and lane: request spacing and a 60 s token window, at 80% of the limit | built |
 | Call | Provider adapter; images dropped for non-vision lanes | built |
 | Validate | JSON parsed into a Pydantic model, plus an optional page check | built |
 | Repair | One retry on the same lane with the rejection reason | built |
-| Fall back | 429 rests the lane for `retry-after`; daily quota 1 h; 401/403/404 10 min; 5xx 15 s | built |
-| Give up | Two failures per lane or `deadline` reached raises `LLMError` | built |
-| Daily counters and pre-flight budget check | Refuse a run that cannot finish | planned |
-| Decision cache | Free repeat runs in development; off for the live demo | planned |
-| Circuit breaker, call logging table | | planned |
+| Rotate | 429 rests that key on that lane for `retry-after` (daily quota 1 h), 403 for 10 min; an invalid key rests on all of the provider's lanes for 10 min | built |
+| Fall back | Failures any key would hit rest the lane for all keys: 404 10 min, 5xx 15 s | built |
+| Give up | Two failures per lane and key, or `deadline` reached, raises `LLMError` | built |
+| Estimate | Characters / 4, scaled per lane by a moving average of the prompt tokens providers report | built |
+| Record | Every call and failure goes to the run's token ledger (`llm_usage` record, `GET /api/runs/{id}/llm-usage`) with cached tokens where the provider reports them | built |
+| Daily counters | | planned |
 
 Add a provider: for an OpenAI-compatible API add a lane in `llm.yaml`; otherwise add one module in
-`app/llm/providers/` and register it in `ADAPTERS`.
+`app/llm/providers/` and register it in `ADAPTERS`. To let users add its keys in the app, also add it to
+`PROVIDERS` in `app/llm_keys.py` and to the `provider` choices in `app/api/llm.py`.
+
+Keys: `app/llm_keys.py` reads the workspace's keys (encrypted records of kind `llm_key`) and returns a view of
+the shared gateway (`gateway.with_keys`), so usage and cooldowns are shared. Usage and cooldowns are kept in
+memory and reset on restart.
 
 ### Models and limits (collected 2026-11-27, verify in your own consoles)
 
@@ -74,20 +83,30 @@ Add a provider: for an OpenAI-compatible API add a lane in `llm.yaml`; otherwise
 | `gemini_lite` (primary) | `gemini-3.5-flash-lite` | 15 RPM, 250K TPM, 500 RPD | limits are third-party figures |
 | `groq_qwen` (fallback) | `qwen/qwen3.8-27b` (preview) | 30 RPM, 8K TPM, 1K RPD, 200K TPD | Groq docs; tab (free or developer) unclear |
 
-Groq counts 2,048 tokens per image, so it manages about 2 image calls a minute.
-Gemini quotas apply per project and Groq quotas per organization, so extra keys add nothing.
+Screenshots are resized before sending (768 px for decisions, 1024 px for findings; `app/llm/images.py`). Groq's
+vision model allowed 7,000 input tokens a minute on 2026-12-01, so it takes one resized screenshot per request.
+Gemini quotas apply per project and Groq quotas per organization, so an extra key adds capacity only if it comes
+from a different one. Check that the provider's terms allow the accounts you use.
 
-### Reducing calls
+### AI tasks and context engineering
+
+| Task (role) | Models tried first | Context | Output |
+|---|---|---|---|
+| `decide` | vision | stable prefix (persona, profile, briefing, goal, test data) then: accepted history for this page, a one-line summary of older steps, the last 3 steps, the page, a screen note or one screenshot | one action, plus a neutral note on the screen when it saw one |
+| `analyse` | vision | session digest (repeats collapsed, requests grouped, console deduplicated) and up to 2 keyframes | findings citing steps |
+| `analyse`, second sample | another model | the same | findings; agreement is measured after merging |
+| `write` (merge, group) | text | finding summaries | groups |
+| `verify` | vision only | one finding and the screenshot it cites | keep, revise or drop (dropped ones stay listed) |
+| `persona` | text | a description | a twin profile |
 
 | Technique | State |
 |---|---|
 | Screenshot sent only on a new page, a visible error, or a click with no effect | built |
-| Findings text written in batches of 15 | built |
-| Action batching: up to 5 actions per call, stop on URL change or error (about 16 calls per persona down to about 8) | planned |
-| One shared visual audit call per unique page | planned |
-
-Today a 3-persona `buy` run needs about 46 decision calls, so at least 4 minutes at 12 RPM.
-This is arithmetic, not a measurement.
+| Screen notes: a screen seen once with the same zoom and window gets the model's earlier description instead of the image, for every participant of the run | built |
+| Stable prompt prefix first and compact JSON, so provider prompt caches can reuse it | built |
+| Token budget per run (`RUN_TOKEN_BUDGET`): no screenshots for decisions above 60 %, participants stop above 75 %, second opinions and checks only below 85 %; the first analysis is never refused | built |
+| Re-analysis from stored evidence (`POST /api/runs/{id}/reanalyse`), no browser | built |
+| Action batching: several actions per call | planned |
 
 ## 4. Agent loop
 
@@ -145,7 +164,7 @@ Planned tables: `llm_calls`, `decision_cache`.
 |---|---|
 | `GET /healthz`, `GET /api/status` | liveness; store, LLM lanes, token requirement |
 | `GET /api/personas`, `GET /api/journeys` | reference data |
-| `POST /api/runs` (token) | queue a run: `{journey, personas, decider: "llm"|"mock", version}` |
+| `POST /api/runs` (token) | queue a run: `{journey, personas, version}` |
 | `GET /api/runs`, `GET /api/runs/{id}` | list; status with live per-persona progress |
 | `GET /api/runs/{id}/replay?persona=` | timeline with screenshot URLs |
 | `GET /api/runs/{id}/findings` | prioritized findings with review status |
@@ -155,7 +174,7 @@ Planned tables: `llm_calls`, `decision_cache`.
 | `GET /api/runs/{id}/findings.csv` | findings with review state |
 | `GET, POST /api/projects`, `GET, PATCH /api/projects/{id}` (writes need token) | projects; `POST /api/runs` takes `project_id`, `GET /api/runs?project_id=` filters |
 | `GET /api/dashboard?project_id=` | counts, review queue, activity |
-| `GET /api/analytics?project_id=&journey=&version=&decider=&persona=` | outcomes, finding distribution, abandonment heatmap |
+| `GET /api/analytics?project_id=&journey=&version=&persona=` | outcomes, finding distribution, abandonment heatmap |
 
 Since 2026-11-28 every data endpoint needs `Authorization: Bearer <session>` (or the optional `X-Run-Token` service
 credential) and is scoped to one workspace (`X-Workspace`). Further groups: `/api/auth/*`, `/api/workspaces/*`,
@@ -169,7 +188,7 @@ Twin, validation, evolution and comparison endpoints are listed in
 
 | Constraint | Handling |
 |---|---|
-| 512 MB RAM | One persona at a time (`MAX_CONCURRENT_PERSONAS=1`), headless shell only. Measured peak on Windows for a mock run: about 316 MB private, 475 MB resident. Linux not measured |
+| 512 MB RAM | One persona at a time (`MAX_CONCURRENT_PERSONAS=1`), headless shell only. Measured peak on Windows for a run with the former scripted decider: about 316 MB private, 475 MB resident. Linux not measured |
 | 0.1 CPU | Step timeout raised to 15 s. Run time on Render not measured |
 | Spins down after 15 idle minutes | Keep the UI polling during runs; open the site a few minutes before the demo |
 | Ephemeral filesystem | Supabase is required for data to survive |

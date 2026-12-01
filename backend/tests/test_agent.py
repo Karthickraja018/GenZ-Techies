@@ -7,7 +7,7 @@ from playwright.async_api import async_playwright
 
 from app import config, findings
 from app.agent.agent import run_persona
-from app.agent.deciders import MockDecider
+from fakes import FakeLLM, ScriptedUser
 from run_agent import serve_shop
 
 
@@ -62,8 +62,8 @@ def go(shop, persona, journey, decider):
 
 
 @pytest.mark.parametrize("persona,journey", [("first_time", "buy"), ("low_vision", "buy"), ("impatient", "register")])
-def test_mock_journey_completes_and_ends_on_goal_page(shop, persona, journey):
-    result, _ = go(shop, persona, journey, MockDecider())
+def test_scripted_journey_completes_and_ends_on_goal_page(shop, persona, journey):
+    result, _ = go(shop, persona, journey, ScriptedUser())
     assert result["outcome"] == "completed", result["reason"]
     last = result["events"][-1]
     assert last["action"] == "arrived" and result["steps"] == len(result["events"]) - 1
@@ -96,7 +96,7 @@ def test_premature_finish_is_rejected(shop):
 
 
 def test_a_page_that_moves_while_deciding_is_not_a_broken_control(shop):
-    class SlowSecondPress(MockDecider):
+    class SlowSecondPress(ScriptedUser):
         pressed = False
 
         async def decide(self, persona, journey, state, history, image=None):
@@ -117,18 +117,21 @@ def test_a_page_that_moves_while_deciding_is_not_a_broken_control(shop):
 def test_decider_crash_is_an_error_not_a_ux_finding(shop):
     result, _ = go(shop, "first_time", "register", Raises())
     assert result["outcome"] == "error" and "offline" in result["reason"]
-    report = asyncio.run(findings.build([result], config.journeys()))
-    assert not [f for f in report["findings"] if f["category"] != "accessibility"]
+    llm = FakeLLM()
+    report = asyncio.run(findings.build([result], config.journeys()["register"], llm, config.personas()))
+    assert report["findings"] == [] and llm.calls == []
 
 
 def test_unreachable_site_does_not_raise():
-    result, _ = go("http://127.0.0.1:9/v1", "first_time", "register", MockDecider())
+    result, _ = go("http://127.0.0.1:9/v1", "first_time", "register", ScriptedUser())
     assert result["outcome"] == "error"
 
 
-def test_unclear_error_evidence_shows_the_error(shop):
+def test_a_new_error_reaches_the_analysis_with_its_screenshot(shop):
     result, _ = go(shop, "first_time", "register", Clicks("Proceed"))
-    report = asyncio.run(findings.build([result], config.journeys()))
-    finding = next(f for f in report["findings"] if f["rule"] == "unclear_error")
-    assert finding["evidence"][0]["screenshot"].endswith("step_01_after.jpg")
-    assert finding["page"] == "register.html"
+    llm = FakeLLM()
+    report = asyncio.run(findings.build([result], config.journeys()["register"], llm, config.personas()))
+    prompt = llm.calls[0][1]
+    assert result["events"][0]["new_errors"][0] in prompt and '"empty_fields"' in prompt
+    first = report["findings"][0]
+    assert first["evidence"][0]["screenshot"].endswith("step_01_after.jpg") and first["page"] == "register.html"

@@ -62,7 +62,7 @@ async def _twin_activity(store: Store, workspace_id: str, run_ids: set | None) -
             if run_ids is not None and o["run_id"] not in run_ids:
                 continue
             brief = {k: o[k] for k in ("id", "twin_id", "run_id", "observation_type", "pattern", "kind", "page",
-                                       "element", "confidence", "decider", "created_at")}
+                                       "element", "confidence", "created_at")}
             if o["validation_status"] == "pending":
                 pending.append({**brief, "twin_name": name})
             elif o["validation_status"] == "accepted":
@@ -104,7 +104,7 @@ async def dashboard(store: Store, workspace_id: str = "default", project_id: str
 
     activity = []
     for r in runs[:30]:
-        what = f"{r['request']['journey']} on {r['request']['version']} ({r['request']['decider']})"
+        what = f"{r['request']['journey']} on {r['request']['version']}"
         activity.append({"type": "run_queued", "at": r["created_at"], "run_id": r["id"], "label": f"Run queued: {what}"})
         if r.get("finished_at"):
             activity.append({"type": f"run_{r['status']}", "at": r["finished_at"], "run_id": r["id"],
@@ -132,7 +132,7 @@ async def dashboard(store: Store, workspace_id: str = "default", project_id: str
         "recent_runs": [{"run_id": r["id"], "status": r["status"], "created_at": r["created_at"],
                          "journey": r["request"]["journey"], "version": r["request"]["version"],
                          "journey_name": (r["request"].get("journey_snapshot") or {}).get("name"),
-                         "decider": r["request"]["decider"], "project_id": r["request"].get("project_id"),
+                         "project_id": r["request"].get("project_id"),
                          "project_name": names.get(r["request"].get("project_id")),
                          "outcomes": _count(OUTCOMES, (s["outcome"] for s in r["summary"])),
                          "finding_count": r["finding_count"]} for r in runs[:8]],
@@ -164,8 +164,8 @@ def _heatmap(journey_id: str, journey: dict, persona_runs: list[tuple[dict, dict
 
 async def analytics(store: Store, workspace_id: str = "default", project_id: str | None = None,
                     journey: str | None = None,
-                    version: str | None = None, decider: str | None = None, persona: str | None = None) -> dict:
-    wanted = {"journey": journey, "version": version, "decider": decider}
+                    version: str | None = None, persona: str | None = None) -> dict:
+    wanted = {"journey": journey, "version": version}
     runs = [r for r in await _runs(store, workspace_id, project_id)
             if r["status"] == "done" and all(not v or r["request"].get(k) == v for k, v in wanted.items())]
     runs = runs[:HEATMAP_RUNS]
@@ -213,6 +213,5 @@ async def analytics(store: Store, workspace_id: str = "default", project_id: str
             "completion_rate": "completed persona runs / persona runs that did not end in our own error",
             "heatmap": "abandoned or blocked persona runs by the last page recorded, out of those that reached it",
         },
-        "note": f"Synthetic test results from the {HEATMAP_RUNS} newest matching runs, not real-user traffic. "
-                "Mock runs follow a script; filter by decider before drawing conclusions.",
+        "note": f"Synthetic test results from the {HEATMAP_RUNS} newest matching runs, not real-user traffic.",
     }

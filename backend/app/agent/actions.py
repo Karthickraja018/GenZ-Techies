@@ -21,6 +21,7 @@ class Action(BaseModel):
     confidence: float = 0.5
     clarity: int | None = None
     friction_note: str = ""
+    screen_note: str = ""  # how the screen looks, when a screenshot was attached
 
     @field_validator("target", mode="before")
     @classmethod
@@ -35,7 +36,7 @@ class Action(BaseModel):
     def _value(cls, v):
         return None if v is None else str(v)
 
-    @field_validator("reason", "expected_result", "friction_note", mode="before")
+    @field_validator("reason", "expected_result", "friction_note", "screen_note", mode="before")
     @classmethod
     def _text(cls, v):
         return "" if v is None else str(v)

@@ -2,12 +2,13 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { post } from "../api";
 import { useAction, useApi } from "../hooks";
-import type { Application, JourneyDef, Persona, Preflight, Project, Status, Twin } from "../types";
+import type { Application, JourneyDef, LlmSetup, Persona, Preflight, Project, Status, Twin } from "../types";
 import { Badge, Busy, Card, ErrorNote, Field, Load, Page, Tag } from "../ui";
 
 export default function NewRun() {
   const [params] = useSearchParams();
   const status = useApi<Status>("/api/status");
+  const llm = useApi<LlmSetup>("/api/llm"); // includes the keys saved in this workspace
   const journeys = useApi<JourneyDef[]>("/api/journeys");
   const apps = useApi<Application[]>("/api/applications");
   const personas = useApi<Persona[]>("/api/personas");
@@ -23,7 +24,6 @@ export default function NewRun() {
   const [chosenJourney, setJourney] = useState("");
   const [version, setVersion] = useState("v1");
   const [appVersion, setAppVersion] = useState("");
-  const [chosenMode, setMode] = useState<"llm" | "mock">();
   const [kind, setKind] = useState<"twins" | "personas">("twins");
   const [selected, setSelected] = useState<string[]>(["first_time", "low_vision", "impatient"]);
   const [useHistory, setUseHistory] = useState(true);
@@ -33,8 +33,8 @@ export default function NewRun() {
   const env = app?.environments.find((e) => e.id === environment) ?? app?.environments[0];
   const forTarget = (journeys.data ?? []).filter((j) => j.application_id === target);
   const journey = forTarget.find((j) => j.id === chosenJourney) ?? forTarget.find((j) => j.id === "buy") ?? forTarget[0];
-  const llmReady = !!status.data?.llm_lanes.length;
-  const mode = chosenMode ?? (llmReady ? "llm" : "mock");
+  const lanes = llm.data?.models.filter((m) => m.ready && m.roles.includes("decide")) ?? [];
+  const llmReady = lanes.length > 0 && !!llm.data?.models.some((m) => m.ready && m.roles.includes("analyse"));
   const options =
     kind === "twins"
       ? (twins.data ?? []).map((t) => ({ id: t.id, name: t.profile.name, note: `${t.profile.goals.primary} (version ${t.current_version})`, steps: t.profile.limits.max_steps }))
@@ -45,7 +45,7 @@ export default function NewRun() {
 
   // upper bound: every participant uses its whole step budget (one LLM decision per step)
   const decisions = options.filter((o) => chosen.includes(o.id)).reduce((n, o) => n + Math.min(o.steps, journey?.max_steps ?? 60), 0);
-  const rpm = Math.max(1, ...(status.data?.llm_lanes.map((l) => l.rpm) ?? [10]));
+  const rpm = llmReady ? Math.max(1, ...lanes.map((l) => l.rpm)) : 10;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -54,7 +54,6 @@ export default function NewRun() {
       const body = {
         journey: journey?.id,
         version: external ? appVersion : version,
-        decider: mode,
         project_id: project || null,
         ...(external ? { application_id: target, environment_id: env?.id } : {}),
         ...(kind === "twins" ? { twins: chosen, use_history: useHistory } : { personas: chosen }),
@@ -161,23 +160,21 @@ export default function NewRun() {
                       </div>
                     )}
                     <ErrorNote message={check.error} />
-                    <fieldset>
-                      <legend>Who decides each action</legend>
-                      <label className="check">
-                        <input type="radio" name="mode" checked={mode === "llm"} disabled={!llmReady} onChange={() => setMode("llm")} />
-                        LLM {llmReady ? `(${s.llm_lanes.map((l) => l.model).join(", ")})` : "(unavailable: no API key on the server)"}
-                      </label>
-                      <label className="check">
-                        <input type="radio" name="mode" checked={mode === "mock"} onChange={() => setMode("mock")} />
-                        Mock script (no quota used; behaviour is fixed, so it says nothing about a persona)
-                      </label>
-                      {mode === "llm" && (
-                        <p className="muted small">
-                          Up to {decisions} LLM decisions; at {rpm} requests a minute that is up to {Math.ceil(decisions / rpm)} minutes. Usually fewer.
-                          Free-tier limits can stop a run before it finishes.
-                        </p>
-                      )}
-                    </fieldset>
+                    <ErrorNote message={llm.error} />
+                    {llm.data && !llmReady && (
+                      <p className="note warn">
+                        An AI model chooses each action and writes the findings, and no API key is set.{" "}
+                        <Link to="/ai-providers">Add an API key</Link> to start a run.
+                      </p>
+                    )}
+                    {llmReady && (
+                      <p className="muted small">
+                        AI models ({lanes.map((l) => l.model).join(", ")}) choose each action and write the findings. Up to {decisions}{" "}
+                        decisions; at {rpm} requests a minute that is up to {Math.ceil(decisions / rpm)} minutes, usually fewer.
+                        The run may spend up to {s.token_budget.toLocaleString()} tokens; near the limit it stops sending
+                        screenshots, then stops the participants and keeps the rest for the findings.
+                      </p>
+                    )}
                   </div>
                 </Card>
 
@@ -219,14 +216,16 @@ export default function NewRun() {
               </div>
               <ErrorNote message={error} />
               <div className="submit-bar">
-                <Busy className="button primary" busy={busy} disabled={!journey || chosen.length < 1 || chosen.length > 8}>
+                <Busy className="button primary" busy={busy} disabled={!llmReady || !journey || chosen.length < 1 || chosen.length > 8}>
                   Start run
                 </Busy>
                 <span className="muted small" aria-live="polite">
                   {busy
                     ? "Checking the target and queueing the run…"
-                    : !journey
-                      ? "Choose a journey to start."
+                    : llm.data && !llmReady
+                      ? "Add an API key to start."
+                      : !journey
+                        ? "Choose a journey to start."
                       : chosen.length < 1
                         ? "Choose at least 1 participant."
                         : chosen.length > 8

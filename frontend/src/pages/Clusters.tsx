@@ -4,7 +4,7 @@ import { patch, post } from "../api";
 import { useAction, useApi, useNames } from "../hooks";
 import { useSession } from "../session";
 import type { Cluster } from "../types";
-import { Badge, Busy, Card, Empty, ErrorNote, Load, Page, Tag, when, words } from "../ui";
+import { Badge, Busy, Card, Empty, ErrorNote, Load, Page, Tag, when } from "../ui";
 
 interface Aggregation {
   aggregation_version: string;
@@ -13,7 +13,6 @@ interface Aggregation {
   source_findings: number;
   completed_at: number;
   clusters: Cluster[];
-  method: string;
 }
 
 export default function Clusters() {
@@ -26,7 +25,7 @@ export default function Clusters() {
     <Page
       title="Common issues across participants"
       back={{ to: `/runs/${runId}`, label: "Run overview" }}
-      intro="Findings that point to one underlying problem, grouped. The original findings and their reviews are unchanged."
+      intro="Findings an AI model judged to share one underlying problem, grouped. The original findings and their reviews are unchanged."
       actions={
         <>
           <Link className="button" to={`/runs/${runId}/findings`}>
@@ -59,10 +58,6 @@ export default function Clusters() {
             <p className="muted small">
               {a.clusters.length} groups from {a.source_findings} findings. Built {when(a.completed_at)} with {a.aggregation_version}, {a.llm_call_count} LLM call(s).
             </p>
-            <details>
-              <summary>How findings are grouped and ranked</summary>
-              <pre className="report">{a.method}</pre>
-            </details>
             {a.clusters.length === 0 && <Empty>No findings, so nothing to group.</Empty>}
             {a.clusters.map((c) => (
               <ClusterCard key={c.id} runId={runId!} cluster={c} onChange={data.reload} />
@@ -109,7 +104,6 @@ function ClusterCard({ runId, cluster: c, onChange }: { runId: string; cluster: 
         <Tag>{c.members.length} finding(s)</Tag>
         {c.accessibility_specific && <Tag>accessibility</Tag>}
         {c.divergence && <Tag>{c.divergence}</Tag>}
-        {c.uncertain && <Tag>grouping partly by wording: check it</Tag>}
       </p>
       {c.root_cause_hypothesis && (
         <p>
@@ -145,7 +139,6 @@ function ClusterCard({ runId, cluster: c, onChange }: { runId: string; cluster: 
               <Link to={`/runs/${runId}/findings?finding=${m.finding_id}`}>
                 {m.finding_id}: {m.title}
               </Link>
-              {m.membership_confidence < 1 && <span className="muted small">membership {m.membership_confidence}</span>}
               {canWrite && c.members.length > 1 && (
                 <button className="link" disabled={busy} onClick={() => decide(c.review_status, { remove_findings: [m.finding_id], comment: comment || "edited grouping" })}>
                   Remove from group
@@ -164,9 +157,6 @@ function ClusterCard({ runId, cluster: c, onChange }: { runId: string; cluster: 
             </li>
           ))}
         </ul>
-        <p className="muted small">
-          Score factors: {Object.entries(c.priority_factors).map(([k, v]) => `${words(k)} ${String(v)}`).join(", ")}.
-        </p>
         {c.review_history.length > 0 && (
           <ul className="list">
             {c.review_history.map((h, i) => (

@@ -4,10 +4,14 @@ import base64
 import httpx
 
 from ..base import Lane, LLMRequest, LLMResult, ProviderError
-from .common import post_json
+from .common import get_json, post_json
 
 
 class OpenAICompatProvider:
+    async def list_models(self, client: httpx.AsyncClient, base_url: str, key: str) -> set[str]:
+        data = await get_json(client, f"{base_url.rstrip('/')}/models", {"Authorization": f"Bearer {key}"})
+        return {m.get("id", "") for m in data.get("data", [])}
+
     async def complete(self, client: httpx.AsyncClient, lane: Lane, key: str, req: LLMRequest) -> LLMResult:
         content = [{"type": "text", "text": req.prompt}]
         content += [{"type": "image_url",
@@ -29,4 +33,6 @@ class OpenAICompatProvider:
             raise ProviderError(f"unexpected reply: {str(data)[:160]}", retry_after=2.0) from e
         if not text:
             raise ProviderError("reply had no text", retry_after=2.0)
-        return LLMResult(text, (data.get("usage") or {}).get("total_tokens"))
+        usage = data.get("usage") or {}
+        return LLMResult(text, usage.get("total_tokens"), usage.get("prompt_tokens"), usage.get("completion_tokens"),
+                         (usage.get("prompt_tokens_details") or {}).get("cached_tokens"))

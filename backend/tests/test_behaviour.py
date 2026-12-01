@@ -32,7 +32,7 @@ def result(events, outcome="completed", reason="goal page reached"):
 
 
 def observe(res):
-    return extract(res, BUY, twin_id="t1", twin_version=1, run_id="r1", decider="llm", shop_version="v1")
+    return extract(res, BUY, twin_id="t1", twin_version=1, run_id="r1", shop_version="v1")
 
 
 STRUGGLE = result([
@@ -142,23 +142,23 @@ def test_missing_data_is_none_not_zero():
 
 # --- context ---
 
-def obs(i, status="accepted", decider="llm", run_id=None, kind="interaction_failure", journey="buy",
+def obs(i, status="accepted", run_id=None, kind="interaction_failure", journey="buy",
         page="product.html", reason="lost"):
     return {"id": f"obs_{i}", "twin_id": "impatient", "run_id": run_id or f"r{i}", "validation_status": status,
-            "decider": decider, "observation_type": kind, "pattern": f"{kind}:{i}", "journey": journey,
+            "observation_type": kind, "pattern": f"{kind}:{i}", "journey": journey,
             "page": page, "element": "+", "confidence": 0.9, "measurement": {"reason": reason},
             "reviews": [], "evidence": [], "created_at": i}
 
 
-def test_context_uses_only_accepted_llm_history():
-    rows = [obs(1), obs(2, "pending"), obs(3, "rejected"), obs(4, decider="mock"), obs(5, journey="register")]
+def test_context_uses_only_accepted_history():
+    rows = [obs(1), obs(2, "pending"), obs(3, "rejected"), obs(5, journey="register")]
     metric = {"run_id": "r1", "journey": "buy", "metrics": {"status": "measured", **{n: 0.5 for n in RATIOS}}}
     unvalidated = {**metric, "run_id": "r3", "metrics": {**metric["metrics"], "retry_frequency": 1.0}}
     built = context.build_from(rows, [metric, unvalidated], "buy")
     assert [p["observation_ids"] for p in built["patterns"]] == [["obs_1"], ["obs_5"]]  # same journey first
     assert built["metrics"]["runs"] == 1 and built["metrics"]["retry_frequency"] == 0.5
     text = context.prompt_block(built, "product.html")
-    assert "interaction_failure:1" in text and not any(f"interaction_failure:{i}" in text for i in (2, 3, 4))
+    assert "interaction_failure:1" in text and not any(f"interaction_failure:{i}" in text for i in (2, 3))
 
 
 def test_context_is_capped_and_prefers_current_page():
@@ -215,8 +215,6 @@ def test_no_proposal_from_weak_evidence_or_success():
     assert evolution.candidates(twin(), pair, []) == []
     capped = [obs(i, kind="abandonment", reason="step limit reached") for i in (1, 2)]
     assert evolution.candidates(twin(), capped, []) == []
-    mock = [obs(i, kind="abandonment", decider="mock") for i in (1, 2)]
-    assert evolution.candidates(twin(), mock, []) == []
 
 
 def test_proposal_approval_creates_a_version_once(tmp_path):

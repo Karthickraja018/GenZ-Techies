@@ -1,7 +1,7 @@
 # GenZ-Techies: PersonaPilot
 
 AI persona-based UX testing: virtual personas and reusable digital twins run journeys on a demo shop, every
-step is recorded, and the findings are prioritized for human review.
+step is recorded, and an LLM writes prioritized findings from that evidence for human review.
 
 ## Run it locally
 
@@ -10,7 +10,7 @@ Backend (PowerShell, from `backend/`):
 ```powershell
 pip install -r requirements-dev.txt
 playwright install chromium
-copy .env.example .env      # optional: LLM keys; leave Supabase empty to use local files
+copy .env.example .env      # add LLM keys; leave Supabase empty to use local files
 uvicorn app.main:app --port 8000
 ```
 
@@ -21,18 +21,28 @@ npm install
 npm run dev                 # http://localhost:5173
 ```
 
-Without LLM keys, choose **Mock script** when starting a run. If the server has `RUN_TOKEN` set, enter it
-under **Settings**.
+A run needs an LLM API key (Gemini or Groq): put it in `.env` or add it on the **AI providers** page. There is no
+scripted or rule-based mode. If the server has `RUN_TOKEN` set, enter it under **Settings**.
+
+## How findings are made
+
+For each participant a vision model receives a compact digest of the recorded steps, requests and console messages
+and up to two resized screenshots, and reports the problems that evidence shows, with severity, priority,
+explanation and fix. When the run's token budget allows, each session is analysed a second time, preferably by
+another model, and each finding shows in how many analyses it appeared. One call merges the same problem across
+participants and analyses; a vision model then checks each finding against the screenshot it cites, and findings it
+rejects stay listed as discarded. Code only checks that each finding cites steps that exist. If the model cannot be
+reached, the run fails instead of showing substitute findings. The run page shows the tokens spent per task.
+
+`python eval/eval_findings.py --live` (from `backend/`) scores findings against the planted problems of the demo shop.
 
 ## Demo walk-through
 
 1. **Projects**: create a project, then **Start test run**: journey *Buy a product*, demo shop v1, three twins.
 2. Watch progress, open **Replay**, then **Review findings**: accept or reject.
-3. **Digital twins**: accept observations. Later LLM runs receive them as history.
+3. **Digital twins**: accept observations. Later runs receive them as history.
 4. Start the same run on demo shop **v2**, then **Compare** the two runs.
 5. **Analytics and heatmap** shows where participants stopped. Export the report from the run page.
-
-Mock runs follow a script. They show the workflow, not how a person or an LLM would behave.
 
 ## Test
 
@@ -41,7 +51,8 @@ cd frontend; npm run build      # also type-checks
 cd ../backend; python -m pytest -q tests
 ```
 
-The browser test of the frontend is skipped until the frontend is built.
+Tests need no API key: `backend/tests/fakes.py` stands in for the model. The browser test of the frontend is skipped
+until the frontend is built.
 
 ## Documents
 

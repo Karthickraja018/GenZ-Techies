@@ -46,11 +46,14 @@ playwright install chromium
 copy .env.example .env          # add keys; leave Supabase empty for local files
 uvicorn app.main:app --port 8000     # no --reload on Windows; set PORT if you change the port
 python -m pytest -q tests
-python run_agent.py --journey buy --decider mock
-python run_agent.py --journey buy --decider llm
-python run_agent.py --journey buy --decider llm --twins first_time,low_vision,impatient
-python run_agent.py --journey buy --decider llm --twins first_time --no-history
+python run_agent.py --journey buy
+python run_agent.py --journey buy --twins first_time,low_vision,impatient
+python run_agent.py --journey buy --twins first_time --no-history
 ```
+
+LLM keys: put them in `.env`, or set `SECRET_KEY` there and add several per provider on the **AI providers** page.
+When one key reaches its limit the next one takes over; the page also lists the supported vision models. Add a
+model in `backend/llm.yaml`.
 
 Sign in: open the frontend and create an account. The first account becomes owner of the `default` workspace,
 which holds everything created before accounts existed. Invite colleagues under Settings.
@@ -58,31 +61,12 @@ which holds everything created before accounts existed. Invite colleagues under 
 Start a run through the API (scripts can use the optional `RUN_TOKEN` as `X-Run-Token`):
 
 ```powershell
-Invoke-RestMethod -Method Post http://localhost:8000/api/runs -ContentType application/json -Body '{"decider":"mock","journey":"buy"}'
+Invoke-RestMethod -Method Post http://localhost:8000/api/runs -ContentType application/json -Body '{"journey":"buy"}'
 ```
 
 Frontend, from `frontend/` (Node 20.19 or newer): `npm install`, then `npm run dev` for
 http://localhost:5173 (it proxies to port 8000; set `API_PROXY` in `.env.local` for another address).
 `npm run build` type-checks and builds; the browser test in `backend/tests` needs that build.
-
-## Seed demo data
-From `backend/`, with the API server stopped:
-
-```powershell
-python seed.py                  # Supabase if .env names it; mock decisions, no LLM quota
-python seed.py --local          # local files in runs/
-python seed.py --decider llm    # real LLM; needed for behaviour history and evolution proposals
-```
-
-It creates owner, member and viewer accounts (password printed once), projects, an application and journey, twins,
-five runs, reviews, tester knowledge and a cluster review. It runs only once per store; see the top of the script to
-start again.
-
-`python seed_month.py` (same flags) adds a separate workspace, "Brightcart Retail - UX QA", that looks like a
-team used the product for the last 30 days: four accounts (owner, two members, viewer; one password, printed at the
-end), four projects, about 15 runs spread over 20 working days, v1 to v2 fix verification, reviews and weekly
-hand-offs. It runs the app under a simulated clock, so no other server may use the same store while it runs. It only
-adds data and refuses to run twice. Mock decisions take about 6 minutes.
 
 ## Record the demo video
 
@@ -110,7 +94,7 @@ The browser is recorded without sound, with captions on screen; the `.webm` file
 2. Render dashboard -> New -> Blueprint -> select the repo (`render.yaml`).
 3. Enter `GEMINI_API_KEY`, `GROQ_API_KEY`, `SUPABASE_URL`, `SUPABASE_KEY`, `CORS_ORIGINS`.
 4. Copy the generated `RUN_TOKEN`; it is needed to start runs and review findings.
-5. Check `/healthz` and `/api/status`, then run a mock run, then an LLM run.
+5. Check `/healthz` and `/api/status`, then start a run.
 
 ## Deploy the frontend to Vercel
 1. Import the repository and set the root directory to `frontend` (framework: Vite).
@@ -128,6 +112,7 @@ See [STATUS.md](STATUS.md).
   `web-design-guidelines` (interaction, accessibility and copy rules; run `/web-design-guidelines frontend/src` to
   review). They are part of the repo, so nothing needs installing. Design tokens are at the top of
   `frontend/src/styles.css`. Keep the button labels the browser test relies on.
+- Findings come from the LLM only (`app/findings/engine.py`); add no rule-based detectors or template findings.
 - All LLM calls go through `app/llm`. All persistence goes through the `Store` interface.
 - Only accepted observations may reach a prompt or change a twin. Versions are never edited.
 - Never commit `.env` or keys. Never set `ALLOW_PRIVATE_TARGETS=1` on a public server.

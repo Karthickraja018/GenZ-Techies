@@ -19,6 +19,7 @@ from .api.auth import router as auth_router
 from .api.clusters import router as cluster_router
 from .api.insights import router as insights_router
 from .api.knowledge import router as knowledge_router
+from .api.llm import router as llm_router
 from .api.projects import router as project_router
 from .api.routes import router
 from .api.targets import router as target_router
@@ -71,6 +72,7 @@ app.include_router(project_router)
 app.include_router(insights_router)
 app.include_router(knowledge_router)
 app.include_router(cluster_router)
+app.include_router(llm_router)
 app.include_router(demo_api.router)
 for _v in ("v1", "v2"):
     if (config.SHOP / _v).exists():

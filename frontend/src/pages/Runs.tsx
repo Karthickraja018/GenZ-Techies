@@ -6,7 +6,7 @@ import { Badge, Empty, isActive, Load, Page, Table, Tag, when, words } from "../
 export function RunTable({ runs }: { runs: RunListItem[] }) {
   const name = useNames();
   return (
-    <Table label="Test runs" head={["Run", "Status", "Mode", "Participants", "Completed", "Findings", "Open"]}>
+    <Table label="Test runs" head={["Run", "Status", "Type", "Participants", "Completed", "Findings", "Open"]}>
       {runs.map((r) => (
         <tr key={r.run_id}>
           <td>
@@ -19,7 +19,7 @@ export function RunTable({ runs }: { runs: RunListItem[] }) {
             <Badge value={r.status} />
           </td>
           <td>
-            {r.request.decider === "mock" ? "Mock script" : "LLM"} {r.request.twins && <Tag>twins</Tag>}
+            {r.request.twins ? <Tag>twins</Tag> : "personas"}
           </td>
           <td>{r.request.personas.map((p) => r.request.twin_snapshots?.[p]?.persona.name ?? name(p)).join(", ")}</td>
           <td className="num">{r.status === "done" ? `${r.completed} of ${r.request.personas.length}` : "-"}</td>

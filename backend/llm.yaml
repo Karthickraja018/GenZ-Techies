@@ -1,5 +1,7 @@
 # LLM lanes and role chains. Limits are free-tier figures collected 2026-11-27;
 # CHECK THEM in Google AI Studio and https://console.groq.com/settings/limits and correct this file.
+# Each provider may have several API keys (AI providers page, plus key_env on the server). rpm/tpm apply to
+# each key; providers count limits per Google Cloud project / Groq organization, not per key.
 settings:
   headroom: 0.8     # use at most this fraction of each per-minute limit
   max_wait: 10      # seconds: if the preferred lane is busier than this, try the next one
@@ -11,7 +13,7 @@ lanes:
     model: gemini-3.5-flash-lite
     key_env: GEMINI_API_KEY
     vision: true
-    image_tokens: 1100   # estimate only; real usage replaces it after each call
+    image_tokens: 520    # estimate for one screenshot resized to 1024 px (app/llm/images.py)
     rpm: 15
     tpm: 250000
 
@@ -21,10 +23,10 @@ lanes:
     model: qwen/qwen3.8-27b      # preview model: may be withdrawn at short notice
     key_env: GROQ_API_KEY
     vision: true
-    max_images: 3
-    image_tokens: 2048
+    max_images: 1          # three screenshots exceed this model's input-token limit
+    image_tokens: 1000   # one resized screenshot
     rpm: 30
-    tpm: 8000
+    tpm: 7000            # input tokens per minute reported by Groq on 2026-12-01
     extra:
       reasoning_effort: none     # no thinking tokens, saves the small TPM budget
 
@@ -57,13 +59,24 @@ lanes:
     model: gemini-3.1-flash-lite
     key_env: GEMINI_API_KEY
     vision: true
-    image_tokens: 1100
+    image_tokens: 520
     rpm: 10
     tpm: 200000
 
-# Order is preference: Gemini first, then Groq. Lanes that can see the screenshot come before text-only ones.
+# Order is preference. Tasks that look at screenshots try vision models first; text-only tasks (merging and grouping
+# findings, drafting profiles) try text models first, which keeps the scarce vision quota for screenshots.
 roles:
   decide:  [gemini_lite, groq_qwen, gemini_lite_31, groq_gpt_oss_120b, groq_gpt_oss_20b]
   audit:   [gemini_lite, groq_qwen, gemini_lite_31]
-  persona: [gemini_lite, groq_qwen, gemini_lite_31, groq_gpt_oss_120b, groq_gpt_oss_20b]
-  write:   [gemini_lite, groq_qwen, groq_gpt_oss_120b, groq_gpt_oss_20b, gemini_lite_31]
+  persona: [groq_gpt_oss_120b, gemini_lite, groq_gpt_oss_20b, gemini_lite_31, groq_qwen]
+  analyse: [gemini_lite, groq_qwen, gemini_lite_31, groq_gpt_oss_120b, groq_gpt_oss_20b]
+  verify:  [gemini_lite, groq_qwen, gemini_lite_31]
+  write:   [groq_gpt_oss_120b, gemini_lite, groq_gpt_oss_20b, gemini_lite_31, groq_qwen]
+
+# Task profiles: how many screenshots a task may send, and whether it needs a model that can see them
+# (require: models that cannot are skipped). A request that does not fit a model's per-minute budget loses
+# screenshots, least important last, before that model is skipped.
+tasks:
+  decide:  {max_images: 1}
+  analyse: {max_images: 2}
+  verify:  {max_images: 1, needs_vision: require}

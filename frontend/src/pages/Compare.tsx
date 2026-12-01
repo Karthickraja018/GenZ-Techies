@@ -28,7 +28,7 @@ export default function Compare() {
         <option value="">Choose a finished run</option>
         {done.map((r) => (
           <option key={r.run_id} value={r.run_id}>
-            {r.request.journey} {r.request.version} {r.request.decider}, {when(r.created_at)} ({r.run_id.slice(-4)})
+            {r.request.journey} {r.request.version}, {when(r.created_at)} ({r.run_id.slice(-4)})
           </option>
         ))}
       </select>
@@ -106,7 +106,7 @@ export default function Compare() {
                   <FindingList title="Only in B (new in B)" items={c.findings.only_in_b} />
                 </div>
                 <p className="muted small">
-                  "Not seen" is not the same as verified fixed: confirm in replay. Findings are matched by rule, page and title.
+                  "Not seen" is not the same as verified fixed: confirm in replay. The model decides whether a finding is the same problem as an earlier one.
                 </p>
               </>
             ) : (

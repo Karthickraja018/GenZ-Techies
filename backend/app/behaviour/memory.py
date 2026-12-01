@@ -15,8 +15,7 @@ async def record_run(store: Store, run: dict, results: list[dict], journey: dict
         if not snapshot:
             continue
         twin = snapshot["persona"]["twin"]
-        common = {"twin_id": twin["id"], "run_id": run["id"], "decider": run["request"]["decider"],
-                  "shop_version": run["request"]["version"]}
+        common = {"twin_id": twin["id"], "run_id": run["id"], "shop_version": run["request"]["version"]}
         observations = extract(result, journey, twin_version=twin["version"], **common)
         await store.add_observations(observations)
         await store.save_twin_metrics({

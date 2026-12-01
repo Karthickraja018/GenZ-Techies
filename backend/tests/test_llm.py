@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 from app.agent.actions import Action, InvalidAction, validate
-from app.llm import Gateway, Image, LLMError
+from app.llm import ApiKey, Gateway, Image, LLMError
 from app.llm.gateway import CONFIG_PATH
 from app.llm.limiter import LaneLimiter
 
@@ -163,3 +163,88 @@ def test_action_coercion():
                 {"action": "navigate", "value": "https://evil.example"}):
         with pytest.raises(InvalidAction):
             validate(bad, STATE)
+
+
+# --- several keys per provider ---
+
+def rotate(handler, keys=("first-key", "second-key"), calls=1):
+    """`calls` 'decide' calls with extra Gemini keys. Returns (results, requests, shared gateway)."""
+    seen, clock = [], Clock()
+
+    def transport(request):
+        seen.append(request)
+        return handler(request, len(seen))
+
+    async def go():
+        base = Gateway.from_config(client=httpx.AsyncClient(transport=httpx.MockTransport(transport)),
+                                   sleep=clock.sleep, clock=clock)
+        view = base.with_keys({"GEMINI_API_KEY": [ApiKey(k, k.split("-")[0]) for k in keys]})
+        results = []
+        try:
+            for _ in range(calls):
+                try:
+                    results.append(await view.complete("decide", Action, "sys", "prompt"))
+                except LLMError as e:
+                    results.append(e)
+            return results, base
+        finally:
+            await base.aclose()
+
+    results, base = asyncio.run(go())
+    return results, seen, base
+
+
+def used(requests):
+    return [r.headers.get("x-goog-api-key") or "groq" for r in requests]
+
+
+@pytest.fixture
+def no_server_keys(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY")
+    monkeypatch.delenv("GROQ_API_KEY")
+
+
+@pytest.mark.parametrize("status", [429, 403])
+def test_limited_key_rotates_to_the_next_on_the_same_model(no_server_keys, status):
+    def handler(r, n):
+        if r.headers["x-goog-api-key"] == "first-key":
+            return httpx.Response(status, headers={"retry-after": "40"})
+        return gemini_reply(json.dumps(GOOD))
+
+    results, seen, base = rotate(handler, calls=2)
+    assert [meta.lane for _, meta in results] == ["gemini_lite", "gemini_lite"]
+    assert used(seen) == ["first-key", "second-key", "second-key"]  # the resting key is not asked again
+    assert not base.keys_for(base.lanes["gemini_lite"])  # a workspace's keys never reach the shared gateway
+
+
+@pytest.mark.parametrize("rejection", [httpx.Response(401), httpx.Response(400, text='"reason": "API_KEY_INVALID"')])
+def test_rejected_key_is_rested_on_every_model(no_server_keys, rejection):
+    def handler(r, n):
+        if r.headers["x-goog-api-key"] == "first-key":
+            return rejection
+        return httpx.Response(429) if "3.5-flash-lite" in r.url.path else gemini_reply(json.dumps(GOOD))
+
+    results, seen, base = rotate(handler)
+    assert results[0][1].lane == "gemini_lite_31"
+    assert used(seen) == ["first-key", "second-key", "second-key"]
+    state = base.key_state(ApiKey("first-key"))
+    assert state["invalid"] and len(state["resting"]) == 2  # both Gemini models
+
+
+def test_server_error_moves_to_the_next_model_not_the_next_key(no_server_keys, monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "q-key")
+
+    def handler(r, n):
+        return httpx.Response(500) if is_gemini(r) else groq_reply(json.dumps(GOOD))
+
+    results, seen, _ = rotate(handler)
+    assert results[0][1].lane == "groq_qwen" and used(seen) == ["first-key", "groq"]
+
+
+def test_server_key_is_the_last_resort_and_errors_hide_secrets(no_server_keys, monkeypatch, caplog):
+    monkeypatch.setenv("GEMINI_API_KEY", "server-key")
+
+    results, seen, _ = rotate(lambda r, n: httpx.Response(429, text=f"per day: {r.headers['x-goog-api-key']}"))
+    assert used(seen) == ["first-key", "second-key", "server-key"] * 2  # 3 keys on each of 2 Gemini models
+    for secret in ("first-key", "second-key", "server-key"):
+        assert secret not in str(results[0]) and secret not in caplog.text

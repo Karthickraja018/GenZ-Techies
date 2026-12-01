@@ -231,5 +231,13 @@ class SupabaseStore:
 
         return await self._cached((kind, None), load)
 
+    async def delete_record(self, kind, record_id):
+        self._forget(kind)
+        try:
+            await self._request("DELETE", "/rest/v1/records", params={"kind": f"eq.{kind}", "id": f"eq.{record_id}"},
+                                headers={"Prefer": "return=minimal"})
+        finally:
+            self._forget(kind)
+
     async def close(self):
         await self.client.aclose()

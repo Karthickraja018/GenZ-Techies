@@ -1,7 +1,7 @@
 """Accounts and workspaces, external targets, network evidence, tester knowledge, clusters, exports.
 
-Runs execute in-process (worker off) against the local demo shop with mock decisions, so the tests are
-deterministic and need no API key. A fake gateway stands in where the LLM is involved.
+Runs execute in-process (worker off) against the local demo shop with the LLM replaced by test doubles, so the
+tests are deterministic and need no API key.
 """
 import asyncio
 import json
@@ -12,12 +12,15 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import aggregate, integrations, knowledge, security
+from app import integrations, knowledge, security
 from app.agent.deciders import LLMDecider
 from app.agent.network import Recorder, sanitize_url
 from app.behaviour.models import TwinProfile
+from app.findings import engine
+from app.llm import Gateway
 from app.llm.gateway import Meta
 from app.pipeline import execute_run
+from fakes import FakeLLM, ScriptedUser
 from run_agent import serve_shop
 
 SHOP = serve_shop()
@@ -31,8 +34,10 @@ def client(tmp_path, monkeypatch):
         monkeypatch.setenv(name, value)
     from app.api import auth
     auth._failures.clear()
+    monkeypatch.setattr("app.pipeline.LLMDecider", lambda gateway: ScriptedUser())
     from app.main import app
     with TestClient(app) as c:
+        app.state.gateway = FakeLLM()
         yield c
 
 
@@ -61,7 +66,7 @@ HEADERS = [{}]
 
 def start(client, headers, **body):
     HEADERS[0] = headers
-    r = client.post("/api/runs", json={"decider": "mock", **body}, headers=headers)
+    r = client.post("/api/runs", json=body, headers=headers)
     assert r.status_code == 202, r.text
     return r.json()["run_id"]
 
@@ -174,34 +179,32 @@ def test_redaction_and_listener_isolation():
 
 # --- the demo shop run through the API: network evidence and server ground truth ---
 
-def test_repeated_submit_is_confirmed_by_the_server_and_fixed_in_v2(client):
+def test_network_evidence_and_server_records_for_the_double_order(client):
     alice = signup(client, "a@example.com")
     v1 = run_now(client, start(client, alice, journey="buy", version="v1", personas=["first_time"]))
     assert v1["status"] == "done", v1["error"]
     found = client.get(f"/api/runs/{v1['run_id']}/findings", headers=alice).json()["findings"]
-    submit = next(f for f in found if f["rule"] == "repeated_submit")
-    assert submit["extra"]["duplicate"] == "confirmed" and submit["extra"]["ground_truth"]["orders"] >= 2
-    assert submit["severity"] == "critical" and "stayed enabled" in submit["detail"]
-    first_click = submit["extra"]["clicks"][0]
-    timeline = submit["extra"]["timeline"]
-    assert len(timeline) >= 2 and timeline[0]["sent_after_first_click_ms"] < timeline[1]["sent_after_first_click_ms"]
-    assert any(f["rule"] == "delayed_feedback" for f in found)
+    llm = client.app.state.gateway
+    assert found and all(f["model"] == "fake-model" for f in found)
+    analyses = llm.prompts(engine.Analysis)  # what the model was given about the double order
+    assert len(analyses) == 2  # the second opinion
+    assert all("POST /demo-api/orders" in a and "SERVER RECORDS" in a for a in analyses)
+    assert all(f["agreement"] == {"seen": 2, "of": 2} for f in found)
 
     events = client.get(f"/api/runs/{v1['run_id']}/network-events?persona=first_time", headers=alice).json()
     posts = [e for e in events if e["type"] == "request" and e["method"] == "POST"]
-    assert len(posts) >= 2 and all(e["step"] in submit["extra"]["clicks"] for e in posts)
+    assert len(posts) >= 2
     assert [e["t"] for e in events] == sorted(e["t"] for e in events)
     dump = json.dumps(events)
     assert "4242" not in dump and "cookie" not in dump.lower() and "authorization" not in dump.lower()
-    sequence = client.get(f"/api/runs/{v1['run_id']}/interactions/first_time-s{first_click}", headers=alice).json()
+    click = posts[0]["step"]
+    sequence = client.get(f"/api/runs/{v1['run_id']}/interactions/first_time-s{click}", headers=alice).json()
     kinds = [e["kind"] for e in sequence["sequence"]]
     assert kinds[0] == "action" and "network" in kinds
     replay = client.get(f"/api/runs/{v1['run_id']}/replay", headers=alice).json()[0]
     assert replay["ground_truth"]["orders"] >= 2 and all("at" in e for e in replay["events"])
 
     v2 = run_now(client, start(client, alice, journey="buy", version="v2", personas=["first_time"]))
-    rules = {f["rule"] for f in client.get(f"/api/runs/{v2['run_id']}/findings", headers=alice).json()["findings"]}
-    assert not rules & {"repeated_submit", "delayed_feedback", "no_feedback"}, rules
     assert client.get(f"/api/runs/{v2['run_id']}/replay", headers=alice).json()[0]["ground_truth"]["orders"] == 1
 
     # signed screenshot links; without a signature the caller must be signed in to that workspace
@@ -215,27 +218,14 @@ def test_repeated_submit_is_confirmed_by_the_server_and_fixed_in_v2(client):
 
     diff = client.get(f"/api/runs/{v1['run_id']}/compare/{v2['run_id']}", headers=alice).json()
     assert any("shop version differs" in w for w in diff["warnings"])
-    assert any(f["rule"] == "repeated_submit" for f in diff["findings"]["only_in_a"])
+    assert diff["findings"]["in_both"] >= 1  # the model recognised the problem it saw before
 
     metrics = client.get(f"/api/runs/{v1['run_id']}/metrics", headers=alice).json()
-    assert metrics["accessibility"]["failed"] and metrics["accessibility"]["passed"]
+    assert metrics["total_findings"] == len(found) and "accessibility" not in metrics
     pdf = client.get(f"/api/runs/{v1['run_id']}/report.pdf", headers=alice)
     assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
     md = client.get(f"/api/runs/{v1['run_id']}/report", headers=alice).text
-    assert "## Accessibility checks" in md and "## Checks run" in md and "application version **v1**" in md
-
-
-def test_keyboard_walk_and_planted_v1_accessibility_defects(client):
-    alice = signup(client, "k@example.com")
-    run = run_now(client, start(client, alice, journey="buy", version="v1", personas=["low_vision"]))
-    found = client.get(f"/api/runs/{run['run_id']}/findings", headers=alice).json()["findings"]
-    rules = {(f["rule"], f["page"]) for f in found}
-    assert ("keyboard_unreachable", "cart.html") in rules  # the clickable 'Apply coupon' div
-    assert ("axe:button-name", "product.html") in rules  # the icon-only button
-    assert any(r == "focus_invisible" for r, _ in rules)
-    persona = asyncio.run(client.app.state.store.get_persona_runs(run["run_id"]))[0]
-    walk = next(v for u, v in persona["keyboard"].items() if u.endswith("cart.html"))
-    assert walk["tab_stops"] >= 3 and walk["unreachable"][0]["name"] == "Apply coupon"
+    assert "Findings written by: fake-model" in md and "application version **v1**" in md
 
 
 # --- external applications and custom journeys ---
@@ -268,8 +258,8 @@ def test_external_application_custom_journey_and_cancellation(client):
     assert check.json()["ok"] and check.json()["status"] == 200
     common = {"journey": created["id"], "application_id": app["id"], "environment_id": "staging", "version": "1.4.0",
               "personas": ["first_time"]}
-    assert client.post("/api/runs", json={**common, "journey": "buy", "decider": "mock"}, headers=alice).status_code == 400
-    assert client.post("/api/runs", json={**common, "environment_id": "prod", "decider": "mock"},
+    assert client.post("/api/runs", json={**common, "journey": "buy"}, headers=alice).status_code == 400
+    assert client.post("/api/runs", json={**common, "environment_id": "prod"},
                        headers=alice).status_code == 400
     run = run_now(client, start(client, alice, **common))
     assert run["status"] == "done", run["error"]
@@ -281,13 +271,13 @@ def test_external_application_custom_journey_and_cancellation(client):
     client.patch(f"/api/applications/{app['id']}", headers=alice,
                  json={"environments": [{"name": "Staging", "base_url": "http://127.0.0.1:9"}]})
     before = len(client.get("/api/runs", headers=alice).json())
-    refused = client.post("/api/runs", json={**common, "decider": "mock"}, headers=alice)
+    refused = client.post("/api/runs", json={**common}, headers=alice)
     assert refused.status_code == 400 and "preflight failed" in refused.json()["detail"]
     assert len(client.get("/api/runs", headers=alice).json()) == before
 
     client.post(f"/api/journeys/{created['id']}/status", json={"active": False}, headers=alice)
     assert all(j["id"] != created["id"] for j in client.get("/api/journeys", headers=alice).json())
-    assert client.post("/api/runs", json={**common, "decider": "mock"}, headers=alice).status_code == 400
+    assert client.post("/api/runs", json={**common}, headers=alice).status_code == 400
 
     # cancel a queued run, then a running one: evidence recorded so far is kept
     queued = start(client, alice, journey="buy", version="v1", personas=["first_time"])
@@ -320,8 +310,7 @@ def test_day1_knowledge_reaches_the_day2_run_and_issue_continuity(client):
     p2 = client.post("/api/projects", json={"name": "Client B"}, headers=alice).json()["id"]
     day1 = run_now(client, start(client, alice, journey="buy", version="v1", personas=["first_time"], project_id=p1))
     found = client.get(f"/api/runs/{day1['run_id']}/findings", headers=alice).json()["findings"]
-    submit = next(f for f in found if f["rule"] == "repeated_submit")
-    target = next(f for f in found if f["rule"] == "small_target")
+    submit, target = found[0], found[1]
 
     note = client.post(f"/api/projects/{p1}/knowledge", headers=alice, json={
         "item_type": "tester_note", "title": "Checkout confirmation is late",
@@ -351,8 +340,8 @@ def test_day1_knowledge_reaches_the_day2_run_and_issue_continuity(client):
     assert "Design system size" in brief["text"] and note["title"] in brief["text"]
     day2 = run_now(client, day2_id)
     found2 = client.get(f"/api/runs/{day2['run_id']}/findings", headers=alice).json()["findings"]
-    again = next(f for f in found2 if f["rule"] == "repeated_submit")
-    assert again["known_issue"]["id"] == issue["id"] and again["known_issue"]["confidence"] == 0.9
+    again = next(f for f in found2 if f["key"] == submit["key"])
+    assert again["known_issue"]["id"] == issue["id"] and "judged" in again["known_issue"]["basis"]
     small = next(f for f in found2 if f["key"] == target["key"])
     assert small["previously_rejected"]["reason"] == "Design system size, accepted risk"
     assert small["previously_rejected"]["same_version"] and small["review_status"] == "pending"  # not suppressed
@@ -368,6 +357,7 @@ def test_day1_knowledge_reaches_the_day2_run_and_issue_continuity(client):
     client.patch(f"/api/knowledge/{issue['id']}", headers=alice, json={"status": "fixed", "reason": "PR 42 merged"})
     assert client.patch(f"/api/knowledge/{issue['id']}", headers=alice,
                         json={"status": "verified", "reason": "looks fine"}).status_code == 400
+    client.app.state.gateway.skip = {submit["title"]}  # the fix: the model no longer sees the problem
     v2 = run_now(client, start(client, alice, journey="buy", version="v2", personas=["first_time"], project_id=p1))
     absent = client.get(f"/api/knowledge/{issue['id']}", headers=alice).json()["absent_in"]
     assert absent[-1]["run_id"] == v2["run_id"]
@@ -410,11 +400,6 @@ class FakeGateway:
         if schema is TwinProfile:
             return schema.model_validate({"name": "Hurried parent", "goals": {"primary": "buy quickly"},
                                           "browser": {"zoom": 1.5}}), Meta("fake", "fake-model", 10, 1)
-        if schema is aggregate.ClusterTexts:
-            ids = [c["id"] for c in json.loads(prompt)]
-            return schema.model_validate({"clusters": [{"id": i, "root_cause_hypothesis": "Hypothesis: slow API.",
-                                                        "recommendation": "Disable the button."} for i in ids]}), \
-                Meta("fake", "fake-model", 20, 1)
         return schema.model_validate({"action": "wait", "reason": "x"}), Meta("fake", "fake-model", 5, 1)
 
 
@@ -430,66 +415,11 @@ def test_briefing_reaches_the_llm_prompt():
 
 # --- cross-persona clusters ---
 
-def _finding(fid, rule, title, page, personas, severity="medium", category="friction", priority=50.0, detail=""):
-    return {"id": fid, "rule": rule, "title": title, "page": page, "personas": personas, "severity": severity,
-            "category": category, "priority": priority, "detail": detail, "suggested_fix": f"fix {rule}",
-            "evidence": [{"persona": p, "step": 3, "screenshot": None, "url": page} for p in personas]}
-
-
-RUN = {"id": "r1", "request": {"workspace_id": "default", "decider": "llm"},
-       "summary": [{"persona": p, "outcome": o} for p, o in (("a", "completed"), ("b", "abandoned"), ("c", "completed"))]}
-REPORT = {"findings": [
-    _finding("F-1", "repeated_submit", "'OK' was clicked 2 times and sent 2 POST /orders requests on pay.html",
-             "pay.html", ["a"], "high", priority=70),
-    _finding("F-2", "no_feedback", "Clicking 'OK' on pay.html gives no visible feedback", "pay.html", ["a", "b"]),
-    _finding("F-3", "llm_friction", "Confusing 'OK' on pay.html", "pay.html", ["c"],
-             detail="Nothing happened after I pressed it, so I pressed again"),
-    _finding("F-4", "small_target", "'Help' is a very small click target on pay.html", "pay.html", ["a"]),
-    _finding("F-5", "keyboard_unreachable", "'Coupon' cannot be reached with the Tab key on pay.html", "pay.html",
-             ["b"], "high", "accessibility", priority=40),
-    _finding("F-6", "axe:color-contrast", "Contrast (pay.html)", "pay.html", ["a"], category="accessibility"),
-    _finding("F-7", "axe:color-contrast", "Contrast (cart.html)", "cart.html", ["b"], category="accessibility"),
-]}
-
-
-def test_clusters_consolidate_without_hiding_minority_issues():
-    clusters = {tuple(c["key"]): c for c in aggregate.build_clusters(RUN, REPORT)}
-    feedback = clusters[("feedback", "pay.html", "ok")]
-    assert {m["finding_id"] for m in feedback["members"]} == {"F-1", "F-2", "F-3"}
-    assert feedback["frequency"] == {"participants": 3, "of": 3}  # unique participants, not clicks
-    assert set(feedback["impacts"]) == {"a", "b", "c"} and feedback["uncertain"]  # F-3 joined by wording
-    assert feedback["priority_factors"]["blocking_bonus"] == 10  # b abandoned and was affected
-    assert ("target_size",) in clusters and clusters[("target_size",)]["members"][0]["finding_id"] == "F-4"
-    keyboard = clusters[("keyboard", "pay.html", "coupon")]
-    assert keyboard["priority_score"] >= 70 and keyboard["divergence"] == "only one participant met this"
-    assert len(clusters[("axe", "axe:color-contrast")]["members"]) == 2  # same rule, two pages
-    assert all(len({m["page"] for m in c["members"]}) == 1 or c["key"][0] in ("axe", "target_size")
-               for c in clusters.values())  # nothing merged merely by sharing a page
-
-
-def test_aggregation_is_idempotent_bounded_and_reviewable(tmp_path):
-    from app.store import LocalStore
-
-    store, gateway = LocalStore(tmp_path), FakeGateway()
-    first = asyncio.run(aggregate.aggregate(store, RUN, REPORT, gateway))
-    assert first["llm_call_count"] == 1 and not first["reused"]
-    feedback = next(c for c in first["clusters"] if c["key"][0] == "feedback")
-    assert feedback["hypothesis_source"].startswith("LLM inference")
-    again = asyncio.run(aggregate.aggregate(store, RUN, REPORT, gateway))
-    assert again["reused"] and len(gateway.calls) == 1  # unchanged input: no new call
-    changed = {"findings": REPORT["findings"] + [_finding("F-8", "dead_end", "'OK' does not work on pay.html",
-                                                          "pay.html", ["c"], "high")]}
-    third = asyncio.run(aggregate.aggregate(store, RUN, changed))
-    grown = next(c for c in third["clusters"] if c["id"] == feedback["id"])
-    assert "F-8" in {m["finding_id"] for m in grown["members"]} and third["runs"] == 2
-    assert asyncio.run(aggregate.aggregate(store, RUN, changed))["reused"]
-
-
 def test_cluster_review_and_jira_export(client):
     alice = signup(client, "j@example.com")
     run = run_now(client, start(client, alice, journey="buy", version="v1", personas=["first_time", "low_vision"]))
     clusters = client.get(f"/api/runs/{run['run_id']}/issue-clusters", headers=alice).json()
-    assert clusters["llm_call_count"] == 0 and clusters["clusters"]  # mock runs never call the LLM
+    assert clusters["llm_call_count"] == 1 and clusters["clusters"]
     big = next(c for c in clusters["clusters"] if len(c["members"]) > 1)
     member = big["members"][0]["finding_id"]
     assert client.patch(f"/api/issue-clusters/{big['id']}/review", headers=alice,
@@ -543,6 +473,7 @@ def test_cluster_review_and_jira_export(client):
 
 def test_twin_archive_and_generated_drafts(client):
     alice = signup(client, "t@example.com")
+    client.app.state.gateway = Gateway.from_config()  # the real one, without keys
     assert client.post("/api/twins/generate", json={"description": "A parent buying school shoes in a hurry"},
                        headers=alice).status_code == 400  # no LLM key
     client.app.state.gateway = FakeGateway()
@@ -552,10 +483,10 @@ def test_twin_archive_and_generated_drafts(client):
     assert all(t["profile"]["name"] != "Hurried parent" for t in client.get("/api/twins", headers=alice).json())
     client.post("/api/twins/impatient/status", json={"active": False, "reason": "not needed"}, headers=alice)
     assert [t["id"] for t in client.get("/api/twins?status=archived", headers=alice).json()] == ["impatient"]
-    refused = client.post("/api/runs", json={"decider": "mock", "twins": ["impatient"]}, headers=alice)
+    refused = client.post("/api/runs", json={"twins": ["impatient"]}, headers=alice)
     assert refused.status_code == 400 and "archived" in refused.json()["detail"]
     assert client.get("/api/twins/impatient/versions", headers=alice).json()[0]["version"] == 1  # history kept
-    assert client.post("/api/runs", json={"decider": "mock", "personas": ["first_time", "first_time"]},
+    assert client.post("/api/runs", json={"personas": ["first_time", "first_time"]},
                        headers=alice).status_code == 400
 
 

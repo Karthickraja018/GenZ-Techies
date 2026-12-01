@@ -180,7 +180,8 @@ main {
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .spread { justify-content: space-between; margin-bottom: 10px; }
 .filters { margin-bottom: 18px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-panel); }
-.filters label { display: inline-flex; align-items: center; gap: 8px; font-size: 0.9rem; font-weight: 600; }
+.filters label { display: inline-flex; align-items: center; gap: 8px; font-size: 0.9rem; font-weight: 600; max-width: 100%; }
+.filters select { min-width: 0; max-width: 100%; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; margin-bottom: 16px; }
 .grid.tight { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin: 0; }
 .grid > .card { margin: 0; }

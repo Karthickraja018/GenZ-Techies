@@ -8,10 +8,10 @@ import pytest
 from fastapi.testclient import TestClient
 from playwright.async_api import async_playwright
 
-from app import config, findings, insights
+from app import config, insights
 from app.agent.agent import run_persona
-from app.agent.deciders import MockDecider
 from app.findings import reviews as review_log
+from fakes import FakeLLM, ScriptedUser
 from run_agent import serve_shop
 
 AUTH = {"X-Run-Token": "secret"}
@@ -25,11 +25,12 @@ def api(tmp_path, monkeypatch):
         monkeypatch.setenv(name, value)
     from app.main import app
     with TestClient(app, headers=AUTH) as client:
+        app.state.gateway = FakeLLM()
         yield client
 
 
-FINDING = {"id": "F-001", "rule": "dead_end", "title": "=1+1 does not work", "category": "friction",
-           "severity": "high", "source": "rule", "journey": "buy", "page": "product.html", "personas": ["first_time"],
+FINDING = {"id": "F-001", "key": "product.html|dead", "title": "=1+1 does not work", "category": "friction",
+           "severity": "high", "model": "fake-model", "journey": "buy", "page": "product.html", "personas": ["first_time"],
            "detail": "failed", "evidence": [{"persona": "first_time", "screenshot": "first_time/step_01.jpg",
                                               "step": 1, "url": "product.html"}],
            "explanation": "a, \"quoted\" reason", "suggested_fix": "fix", "business_impact_note": "hypothesis",
@@ -45,7 +46,7 @@ def seed_run(api, run_id="run1", project_id=None):
         await store.create_run({
             "id": run_id, "status": "done", "created_at": now, "finished_at": now, "error": None, "finding_count": 1,
             "claimed_by": "t", "heartbeat_at": now,
-            "request": {"journey": "buy", "version": "v1", "decider": "mock", "project_id": project_id,
+            "request": {"journey": "buy", "version": "v1", "project_id": project_id,
                         "personas": ["first_time", "impatient"]},
             "summary": [{"persona": "first_time", "journey": "buy", "outcome": "blocked", "reason": "stuck",
                          "steps": 2, "duration_s": 3},
@@ -53,11 +54,11 @@ def seed_run(api, run_id="run1", project_id=None):
                          "steps": 1, "duration_s": 1}]})
         for pid, outcome, pages in (("first_time", "blocked", ["index", "product"]), ("impatient", "error", ["index"])):
             await store.save_persona_run(run_id, {"persona": pid, "journey": "buy", "outcome": outcome,
-                                                  "reason": "r", "steps": len(pages), "duration_s": 2, "a11y": {}})
+                                                  "reason": "r", "steps": len(pages), "duration_s": 2})
             for i, page in enumerate(pages, 1):
                 await store.add_step(run_id, pid, {"step": i, "action": "click",
                                                    "url": f"http://x/shop/v1/{page}.html"})
-        await store.save_report(run_id, {"text_mode": "templates", "total_findings": 1, "findings": [dict(FINDING)]})
+        await store.save_report(run_id, {"models": ["fake-model"], "total_findings": 1, "findings": [dict(FINDING)]})
 
     asyncio.run(go())
 
@@ -70,9 +71,9 @@ def test_projects(api):
     assert api.post("/api/projects", json={"name": "ACME"}, headers=AUTH).status_code == 409
     assert api.post("/api/projects", json={"name": "   "}, headers=AUTH).status_code == 422
     assert api.get("/api/projects/prj_missing").status_code == 404
-    assert api.post("/api/runs", json={"decider": "mock", "project_id": "prj_missing"}, headers=AUTH).status_code == 400
+    assert api.post("/api/runs", json={"project_id": "prj_missing"}, headers=AUTH).status_code == 400
 
-    run = api.post("/api/runs", json={"decider": "mock", "project_id": pid}, headers=AUTH).json()
+    run = api.post("/api/runs", json={"project_id": pid}, headers=AUTH).json()
     seed_run(api, "other")
     assert [r["run_id"] for r in api.get(f"/api/runs?project_id={pid}").json()] == [run["run_id"]]
     assert api.get(f"/api/projects/{pid}").json()["run_count"] == 1
@@ -81,7 +82,7 @@ def test_projects(api):
     assert edited["archived"] and edited["name"] == "Acme"
     assert api.get("/api/projects").json() == []
     assert [p["id"] for p in api.get("/api/projects?include_archived=true").json()] == [pid]
-    assert api.post("/api/runs", json={"decider": "mock", "project_id": pid}, headers=AUTH).status_code == 400
+    assert api.post("/api/runs", json={"project_id": pid}, headers=AUTH).status_code == 400
     assert len(api.get(f"/api/runs?project_id={pid}").json()) == 1  # history survives archiving
 
 
@@ -171,7 +172,7 @@ def _walk(shop: str, journey: str) -> list[dict]:
                 async def ignore(*args):
                     pass
 
-                return [await run_persona(browser, persona, config.journeys()[journey], MockDecider(), shop, ignore,
+                return [await run_persona(browser, persona, config.journeys()[journey], ScriptedUser(), shop, ignore,
                                           ignore) for persona in config.personas().values()]
             finally:
                 await browser.close()
@@ -181,15 +182,9 @@ def _walk(shop: str, journey: str) -> list[dict]:
 
 @pytest.mark.parametrize("journey", ["register", "buy"])
 def test_v2_fixes_are_measurable(journey):
-    """DEMO-01..07: the same personas and journey, run on both versions of the shop."""
+    """The same participants and journey on both versions of the shop: v2 completes, in fewer steps."""
     base = serve_shop()
     results = {v: _walk(f"{base}/{v}", journey) for v in ("v1", "v2")}
     assert [r["outcome"] for r in results["v2"]] == ["completed"] * 3, [r["reason"] for r in results["v2"]]
-    reports = {v: asyncio.run(findings.build(r, config.journeys())) for v, r in results.items()}
-    rules = {v: {f["rule"] for f in report["findings"]} for v, report in reports.items()}
-    assert rules["v2"] == set(), [(f["rule"], f["title"], f["detail"]) for f in reports["v2"]["findings"]]
-    expected = {"register": {"axe:color-contrast", "small_target"},
-                "buy": {"no_feedback", "too_many_steps", "repeated_info", "axe:color-contrast", "small_target"}}
-    assert expected[journey] <= rules["v1"], rules["v1"]
     if journey == "buy":  # fewer pages: the review-only step and the repeated address are gone
         assert results["v2"][0]["steps"] < next(r for r in results["v1"] if r["outcome"] == "completed")["steps"]

@@ -114,7 +114,7 @@ export default function Dashboard() {
                   No runs yet. <Link to="/runs/new">Start the first one.</Link>
                 </Empty>
               ) : (
-                <Table label="Recent runs" head={["Run", "Project", "Status", "Mode", "Outcomes", "Findings"]}>
+                <Table label="Recent runs" head={["Run", "Project", "Status", "Outcomes", "Findings"]}>
                   {d.recent_runs.map((r) => (
                     <tr key={r.run_id}>
                       <td>
@@ -127,7 +127,6 @@ export default function Dashboard() {
                       <td>
                         <Badge value={r.status} />
                       </td>
-                      <td>{r.decider === "mock" ? "Mock script" : "LLM"}</td>
                       <td>
                         {Object.entries(r.outcomes)
                           .filter(([, n]) => n > 0)
@@ -171,7 +170,6 @@ export default function Dashboard() {
                   {d.highlights.map((o) => (
                     <li key={o.id}>
                       <Tag>{o.kind}</Tag>
-                      {o.decider === "mock" && <Tag>mock run</Tag>}
                       <Link to={`/twins/${o.twin_id}?tab=observations&obs=${o.id}`}>
                         {o.twin_name}: {words(o.pattern)} on {o.page}
                       </Link>

@@ -13,9 +13,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
-from .. import aggregate, config, findings, knowledge, security, worker
+from .. import aggregate, config, findings, knowledge, llm_keys, pipeline, security, worker
 from ..agent.agent import feedback_ms
 from ..findings import reviews as review_log
+from ..llm import ledger as ledgers
 from ..runs import UnknownTwin, snapshot_twins
 from ..store import ACTIVE
 from .auth import Principal, audit, principal, writer, ws_of
@@ -34,7 +35,6 @@ class StartRun(BaseModel):
                                 min_length=1, max_length=8)
     twins: list[str] | None = Field(None, min_length=1, max_length=8)  # use instead of personas
     use_history: bool = True  # twins only: False gives a baseline without behavioural history
-    decider: Literal["mock", "llm"] = "llm"
     version: str = Field("v1", max_length=40)  # demo shop version, or the tested build of an application
     project_id: str | None = Field(None, max_length=80)
     application_id: str | None = Field(None, max_length=80)
@@ -64,10 +64,7 @@ async def _report(request: Request, run_id: str, who: Principal) -> dict:
     report, reviews = await asyncio.gather(store.get_report(run_id), store.get_reviews(run_id))
     if report is None:
         raise HTTPException(404, "no findings for this run yet")
-    report = findings.apply_reviews(report, reviews)
-    for f in report["findings"]:
-        f.setdefault("key", findings.engine.finding_key(f))
-    return report
+    return findings.apply_reviews(report, reviews)
 
 
 def shot_url(run_id: str, ref: str) -> str:
@@ -104,6 +101,7 @@ async def status(request: Request):
         "worker_last_poll_s": round(time.time() - last, 1) if last else None,
         "shop_versions": [v for v in ("v1", "v2") if (config.SHOP / v).exists()],
         "max_active_runs": MAX_ACTIVE_RUNS,
+        "token_budget": ledgers.budget_from_env(),
         "limits": {"max_steps": 60, "step_timeout_ms": int(os.environ.get("STEP_TIMEOUT_MS", "8000")),
                    "persona_timeout_s": int(os.environ.get("PERSONA_TIMEOUT_S", "600")),
                    "run_timeout_s": int(os.environ.get("RUN_TIMEOUT_S", "1800")),
@@ -168,8 +166,10 @@ async def start_run(body: StartRun, request: Request, who: Principal = Depends(w
             raise HTTPException(400, "unknown project")
         if project["archived"]:
             raise HTTPException(400, "this project is archived; restore it before starting a run")
-    if body.decider == "llm" and not request.app.state.gateway.available("decide"):
-        raise HTTPException(400, "no LLM API key configured (GEMINI_API_KEY or GROQ_API_KEY)")
+    gateway = await llm_keys.gateway_for(store, request.app.state.gateway, who.workspace_id)
+    if not all(gateway.available(role) for role in ("decide", findings.engine.ROLE)):
+        raise HTTPException(400, "no LLM API key configured: add one under AI providers, "
+                                 "or set GEMINI_API_KEY or GROQ_API_KEY on the server")
     if sum(r["status"] in ACTIVE for r in await store.list_runs()) >= MAX_ACTIVE_RUNS:
         raise HTTPException(429, "too many runs queued; wait for one to finish")
     target = await _target(request, who, body, journey)
@@ -192,7 +192,7 @@ async def start_run(body: StartRun, request: Request, who: Principal = Depends(w
     await store.create_run({"id": run_id, "status": "queued", "request": request_data, "summary": [],
                             "finding_count": None, "error": None, "created_at": time.time(),
                             "claimed_by": None, "heartbeat_at": None, "finished_at": None})
-    await audit(store, who, "run.queued", f"run:{run_id}", f"{body.journey} {body.version} {body.decider}")
+    await audit(store, who, "run.queued", f"run:{run_id}", f"{body.journey} {body.version}")
     return {"run_id": run_id, "status": "queued"}
 
 
@@ -295,9 +295,9 @@ async def all_findings(request: Request, project_id: str | None = None, status: 
         if not report:
             return []
         report = findings.apply_reviews(report, await store.get_reviews(run["id"]))
-        return [{**{k: f[k] for k in ("id", "title", "rule", "page", "category", "severity", "priority",
+        return [{**{k: f[k] for k in ("id", "key", "title", "page", "category", "severity", "priority",
                                       "priority_band", "review_status", "personas")},
-                 "key": f.get("key") or findings.engine.finding_key(f), "known_issue": f.get("known_issue"),
+                 "known_issue": f.get("known_issue"),
                  "run_id": run["id"], "version": run["request"]["version"], "journey": run["request"]["journey"],
                  "created_at": run["created_at"]} for f in report["findings"]]
 
@@ -322,7 +322,7 @@ async def _markdown(request: Request, run_id: str, who: Principal) -> str:
     if record:
         reviews = await asyncio.gather(*(store.get_record("cluster_review", c["id"]) for c in record["clusters"]))
         clusters = [aggregate.with_reviews(c, r) for c, r in zip(record["clusters"], reviews)]
-    return findings.render_md(run_id, report, run["summary"], run, await store.get_persona_runs(run_id), clusters)
+    return findings.render_md(run_id, report, run["summary"], run, clusters)
 
 
 @router.get("/api/runs/{run_id}/report", response_class=PlainTextResponse)
@@ -370,13 +370,40 @@ async def review(run_id: str, finding_id: str, body: Review, request: Request, w
     return saved
 
 
+@router.get("/api/runs/{run_id}/llm-usage")
+async def llm_usage(run_id: str, request: Request, who: Principal = Depends(principal)):
+    """Tokens, calls and screenshots the run spent, by task; and the screen notes the model wrote."""
+    await _run(request, run_id, who)
+    record = await request.app.state.store.get_record("llm_usage", run_id)
+    if not record:
+        return {"sessions": [], "screen_notes": {}}
+    return {"sessions": [{k: v for k, v in s.items() if k != "entries"} for s in record["sessions"]],
+            "screen_notes": record.get("screen_notes") or {}}
+
+
+@router.post("/api/runs/{run_id}/reanalyse")
+async def reanalyse(run_id: str, request: Request, who: Principal = Depends(writer)):
+    """Write the findings again from the stored evidence (no browser, no new decisions)."""
+    run = await _run(request, run_id, who)
+    store = request.app.state.store
+    if run["status"] != "done":
+        raise HTTPException(409, "only a finished run can be analysed again")
+    if await store.get_reviews(run_id):
+        raise HTTPException(409, "this run has reviewed findings; analysing it again would detach those reviews")
+    try:
+        report = await pipeline.reanalyse(store, run, request.app.state.gateway)
+    except findings.FindingsError as e:
+        raise HTTPException(503, str(e))
+    await audit(store, who, "run.reanalysed", f"run:{run_id}", f"{report['total_findings']} findings")
+    return {k: v for k, v in report.items() if k not in ("findings", "discarded")}
+
+
 @router.get("/api/runs/{run_id}/metrics")
 async def metrics(run_id: str, request: Request, who: Principal = Depends(principal)):
     f = (await _report(request, run_id, who))["findings"]
     summary = (await _run(request, run_id, who))["summary"]
     reviewed = [x for x in f if x["review_status"] != "pending"]
     accepted = [x for x in reviewed if x["review_status"] == "accepted"]
-    persona_runs = await request.app.state.store.get_persona_runs(run_id)
     return {
         "personas": len(summary),
         "journey_completion_rate": round(100 * sum(s["outcome"] == "completed" for s in summary) / max(len(summary), 1)),
@@ -385,7 +412,6 @@ async def metrics(run_id: str, request: Request, who: Principal = Depends(princi
         "reviewed": len(reviewed),
         "finding_acceptance_rate": round(100 * len(accepted) / len(reviewed)) if reviewed else None,
         "evidence_backed_pct": round(100 * sum(bool(x["evidence"]) for x in f) / max(len(f), 1)),
-        "accessibility": findings.a11y_totals(persona_runs),
     }
 
 

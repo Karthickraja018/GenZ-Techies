@@ -458,7 +458,7 @@ export function KnowledgeItem() {
                             {e.finding_id} in {e.run_id}
                           </Link>
                           <span className="muted small">
-                            version {e.version}, match confidence {e.confidence}
+                            version {e.version}
                           </span>
                         </li>
                       ))}

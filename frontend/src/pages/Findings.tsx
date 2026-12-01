@@ -4,13 +4,8 @@ import { asset, patch, post } from "../api";
 import { useAction, useApi, useNames } from "../hooks";
 import { useSession } from "../session";
 import type { Finding, FindingsReport, KnowledgeEntry, Run, ReviewStatus } from "../types";
-import { Badge, Busy, Card, Empty, ErrorNote, Load, Page, Screenshot, Table, Tag, when } from "../ui";
+import { Badge, Busy, Card, Empty, ErrorNote, Load, Page, Screenshot, Tag, when } from "../ui";
 
-const SOURCES = {
-  rule: "Measured by a rule on recorded events",
-  axe: "Automated accessibility check (axe-core)",
-  llm: "AI judgement (inference, verify it)",
-};
 const FILTERS = [
   ["band", "Priority"],
   ["category", "Category"],
@@ -41,7 +36,7 @@ export default function Findings() {
     <Page
       title="Findings and review"
       back={{ to: `/runs/${runId}`, label: "Run overview" }}
-      intro="Ordered by priority. Accept what is real, reject what is not."
+      intro="Written by an AI model from the recorded sessions, ordered by priority. Accept what is real, reject what is not."
       actions={
         <>
           <Link className="button" to={`/runs/${runId}`}>
@@ -63,9 +58,23 @@ export default function Findings() {
             <>
               <p role="status">
                 {r.findings.length} findings: {count("pending")} pending, {count("accepted")} accepted, {count("rejected")}{" "}
-                rejected. Priority = {Object.entries(r.weights).sort((a, b) => b[1] - a[1]).map(([k, w]) => `${w}×${k}`).join(" + ")} (S severity, I
-                impact, F share of participants, C confidence).
+                rejected.
               </p>
+              {r.warnings.map((w) => (
+                <p key={w} className="note warn">
+                  {w}
+                </p>
+              ))}
+              {r.notes?.map((n) => (
+                <p key={n} className="note">
+                  {n}
+                </p>
+              ))}
+              {r.without_screenshots.length > 0 && (
+                <p className="note warn">
+                  A text-only model analysed {r.without_screenshots.map(name).join(", ")}, so their screenshots were not reviewed.
+                </p>
+              )}
               {target ? (
                 <p>
                   Showing one finding.{" "}
@@ -91,6 +100,21 @@ export default function Findings() {
                 </div>
               )}
               {shown.length === 0 && <Empty>No finding matches.</Empty>}
+              {!target && !!r.discarded?.length && (
+                <details className="note">
+                  <summary>{r.discarded.length} finding(s) discarded by the screenshot check</summary>
+                  <ul className="list">
+                    {r.discarded.map((d) => (
+                      <li key={d.id}>
+                        <strong>{d.title}</strong>
+                        <span className="muted small">
+                          {d.page}: {d.verification?.reason}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
               {shown.map((f) => (
                 <FindingCard key={f.id} runId={runId!} projectId={run.data?.request.project_id ?? null} finding={f as Extended}
                   open={!!target} onChange={report.reload} />
@@ -104,14 +128,8 @@ export default function Findings() {
 }
 
 type Extended = Finding & {
-  severity_rationale?: string;
-  known_issue?: { id: string; title: string; status: string; confidence: number; basis: string; note?: string };
+  known_issue?: { id: string; title: string; status: string; basis: string; note?: string };
   previously_rejected?: { run_id: string; finding_id: string; reason: string; version: string; same_version: boolean };
-  extra: Finding["extra"] & {
-    timeline?: { step: number; request_id: string; method: string; url: string; sent_after_first_click_ms: number; status: number | null; failure: string | null; duration_ms: number | null }[];
-    duplicate?: string;
-    ground_truth?: { orders: number } | null;
-  };
 };
 
 function Notes({ runId, finding, projectId }: { runId: string; finding: Extended; projectId: string | null }) {
@@ -214,8 +232,8 @@ function FindingCard({ runId, projectId, finding: f, open, onChange }: {
     >
       {f.known_issue && (
         <p className="note">
-          Matches known issue <Link to={`/knowledge/${f.known_issue.id}`}>{f.known_issue.title}</Link> ({f.known_issue.status}; {f.known_issue.basis},
-          confidence {f.known_issue.confidence}). {f.known_issue.note}
+          Matches known issue <Link to={`/knowledge/${f.known_issue.id}`}>{f.known_issue.title}</Link> ({f.known_issue.status}; {f.known_issue.basis}).{" "}
+          {f.known_issue.note}
         </p>
       )}
       {f.previously_rejected && (
@@ -231,7 +249,13 @@ function FindingCard({ runId, projectId, finding: f, open, onChange }: {
       </p>
       <p className="row">
         <Tag>{f.category}</Tag>
-        <Tag>{SOURCES[f.source]}</Tag>
+        <Tag>AI judgement: verify it in the replay</Tag>
+        {f.agreement && f.agreement.of > 1 && (
+          <Tag>
+            found in {f.agreement.seen} of {f.agreement.of} analyses
+          </Tag>
+        )}
+        {f.verification && f.verification.verdict !== "not checked" && <Tag>screenshot check: {f.verification.verdict}</Tag>}
         <span className="muted small">
           Page {f.page}. Participants: {f.personas.map(name).join(", ")}.
         </span>
@@ -241,65 +265,29 @@ function FindingCard({ runId, projectId, finding: f, open, onChange }: {
         <dl className="facts">
           <dt>Recorded detail</dt>
           <dd>{f.detail}</dd>
-          <dt>Rule</dt>
-          <dd>{f.rule}</dd>
           <dt>Severity</dt>
           <dd>
-            {f.severity}: {f.severity_rationale ?? "rule-based"} (S {f.severity_score}, I {f.business_impact}, F {f.frequency}, C {f.confidence})
+            {f.severity}, priority {f.priority}. {f.severity_rationale}
           </dd>
           <dt>User impact</dt>
           <dd>{f.business_impact_note}</dd>
-          <dt>Text written by</dt>
-          <dd>{f.text_source === "template" ? "fixed template" : f.text_source}</dd>
-          {f.extra.help_url && (
+          <dt>Written by</dt>
+          <dd>{f.model}</dd>
+          {f.verification && (
             <>
-              <dt>Guidance</dt>
+              <dt>Screenshot check</dt>
               <dd>
-                <a href={f.extra.help_url} target="_blank" rel="noreferrer">
-                  Rule documentation
-                </a>
-              </dd>
-            </>
-          )}
-          {f.extra.examples?.length ? (
-            <>
-              <dt>Elements ({f.extra.node_count})</dt>
-              <dd>
-                {f.extra.examples.map((x, i) => (
-                  <code key={i} className="block">
-                    {x}
-                  </code>
+                {f.verification.verdict}
+                {f.verification.step !== undefined && ` (step ${f.verification.step})`}: {f.verification.reason}
+                {f.verification.removed_participants?.map((p) => (
+                  <span key={p} className="block">
+                    Removed for {name(p)}: their screenshot contradicts it ({f.verification!.by_participant?.[p]?.reason}).
+                  </span>
                 ))}
               </dd>
             </>
-          ) : null}
+          )}
         </dl>
-        {f.extra.timeline && (
-          <>
-            <h3>Click and request timeline</h3>
-            <p>
-              Duplicate side effect: <strong>{f.extra.duplicate}</strong>
-              {f.extra.ground_truth ? ` (demo backend recorded ${f.extra.ground_truth.orders} orders)` : " (no server records available)"}.
-            </p>
-            <Table label={`Timeline of ${f.id}`} head={["After first click", "Step", "Request", "Reply", "Took"]}>
-              {f.extra.timeline.map((t) => (
-                <tr key={t.request_id}>
-                  <td className="num">{t.sent_after_first_click_ms} ms</td>
-                  <td>
-                    <Link to={`/runs/${runId}/replay?persona=${f.evidence[0].persona}&step=${t.step}`}>step {t.step}</Link>
-                  </td>
-                  <td>
-                    <code>
-                      {t.method} {t.url}
-                    </code>
-                  </td>
-                  <td>{t.status ?? t.failure ?? "no reply recorded"}</td>
-                  <td className="num">{t.duration_ms === null ? "-" : `${t.duration_ms} ms`}</td>
-                </tr>
-              ))}
-            </Table>
-          </>
-        )}
         <div className="shots">
           {f.evidence.map((e, i) => (
             <figure key={i}>

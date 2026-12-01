@@ -1,4 +1,4 @@
-"""The built React app against a real server, driven in a browser with mock decisions.
+"""The built React app against a real server, driven in a browser; the LLM is replaced by test doubles.
 
 Covers sign-up, workspaces and invitations, projects, demo-shop runs on v1 and v2, replay with network
 evidence, findings review, notes and known issues, issue clusters, a Day-2 briefing and cancellation, an
@@ -53,7 +53,7 @@ def site(tmp_path_factory):
            "SUPABASE_URL": "", "SUPABASE_KEY": "", "GEMINI_API_KEY": "", "GROQ_API_KEY": "", "WORKER_ENABLED": "1",
            "ALLOW_PRIVATE_TARGETS": "1", "SECRET_KEY": "e2e-secret"}
     servers = [
-        subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(api)], cwd=BACKEND, env=env),
+        subprocess.Popen([sys.executable, "tests/fake_server.py"], cwd=BACKEND, env=env),
         subprocess.Popen(["node", str(VITE), "preview", "--host", "127.0.0.1", "--port", str(web), "--strictPort"],
                          cwd=FRONTEND, env={**env, "API_PROXY": f"http://127.0.0.1:{api}"}),
     ]
@@ -124,7 +124,6 @@ def test_whole_product(site):
         for version in ("v1", "v2"):
             page.goto(f"{web}/runs/new?project={ids['project']}")
             settled()
-            expect(page.get_by_label(re.compile("^LLM"))).to_be_disabled()
             page.get_by_label("Demo shop version").select_option(version)
             expect(page.get_by_text("3 selected")).to_be_visible()
             if version == "v1":
@@ -136,9 +135,8 @@ def test_whole_product(site):
         a, b = runs["v1"], runs["v2"]
 
         page.goto(f"{web}/runs/{a}")
-        expect(page.get_by_text("pages scanned")).to_be_visible()
         button("View report").click()
-        expect(page.locator("pre.report")).to_contain_text("## Checks run")
+        expect(page.locator("pre.report")).to_contain_text("Findings written by: fake-model")
         for label, name in (("Download CSV", f"findings-{a}.csv"), ("Download PDF", f"report-{a}.pdf")):
             with page.expect_download() as download:
                 button(label).click()
@@ -159,7 +157,7 @@ def test_whole_product(site):
         page.wait_for_function("() => [...document.images].length > 0 && [...document.images].every(i => i.complete && i.naturalWidth > 0)")
         snap("replay")
 
-        # findings: review, network timeline, note, known issue
+        # findings: review, note, known issue
         page.goto(f"{web}/runs/{a}/findings")
         first = page.locator("section.card").first
         button("Reject", first).click()
@@ -169,15 +167,14 @@ def test_whole_product(site):
         expect(first.locator(".badge", has_text="accepted")).to_be_visible()
         first.get_by_text("Evidence, scoring, notes and review history").click()
         expect(first).to_contain_text("Asha set accepted: Reproduced in replay")
-        submit = page.locator("section.card", has_text="was clicked")
-        submit.get_by_text("Evidence, scoring, notes and review history").click()
-        expect(submit).to_contain_text("Duplicate side effect: confirmed")
-        expect(submit.get_by_role("region", name=re.compile("^Timeline of"))).to_contain_text("POST")
-        submit.get_by_label(re.compile("^Note on")).fill("QA saw two orders in the admin panel")
-        button("Add note", submit).click()
-        expect(submit.get_by_text("QA saw two orders in the admin panel")).to_be_visible()
-        button("Track as known issue", submit).click()
-        issue_link = submit.get_by_role("list").get_by_role("link", name=re.compile("was clicked"))
+        second = page.locator("section.card").nth(1)
+        second.get_by_text("Evidence, scoring, notes and review history").click()
+        expect(second).to_contain_text("fake-model")
+        second.get_by_label(re.compile("^Note on")).fill("QA saw two orders in the admin panel")
+        button("Add note", second).click()
+        expect(second.get_by_text("QA saw two orders in the admin panel")).to_be_visible()
+        button("Track as known issue", second).click()
+        issue_link = second.get_by_role("list").get_by_role("link", name=re.compile("^Problem on"))
         expect(issue_link).to_be_visible()
         ids["knowledge"] = issue_link.get_attribute("href").rsplit("/", 1)[1]
         snap("findings")
@@ -301,7 +298,7 @@ def test_whole_product(site):
 
         # settings: invitation for a read-only colleague
         page.goto(f"{web}/settings")
-        expect(page.get_by_text("none configured: only mock runs are possible")).to_be_visible()
+        expect(page.get_by_role("link", name="API keys and supported models")).to_be_visible()
         page.locator("#invite-role").select_option("viewer")
         button("Create invitation code").click()
         code = page.locator(".note.ok code").inner_text()

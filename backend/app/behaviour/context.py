@@ -14,7 +14,7 @@ HEADER = ("VALIDATED HISTORY of this user from earlier sessions (reviewed by a p
 
 
 def usable(observation: dict) -> bool:
-    return observation["validation_status"] == "accepted" and observation["decider"] != "mock"
+    return observation["validation_status"] == "accepted"
 
 
 def build_from(observations: list[dict], metric_rows: list[dict], journey_id: str) -> dict:

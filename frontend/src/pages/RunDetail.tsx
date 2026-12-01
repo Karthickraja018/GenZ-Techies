@@ -3,12 +3,9 @@ import { Link, useParams } from "react-router";
 import { download, getText, post } from "../api";
 import { useAction, useApi, useNames } from "../hooks";
 import { useSession } from "../session";
-import type { Briefing, FindingsReport, Project, Run, RunMetrics } from "../types";
+import type { Briefing, FindingsReport, LlmUsage, Project, Run, RunMetrics } from "../types";
 import { Badge, Busy, Card, Confirm, Empty, ErrorNote, isActive, Load, Page, Stat, Table, Tag, when, words } from "../ui";
 
-type Metrics = RunMetrics & {
-  accessibility: { failed: string[]; passed: string[]; inconclusive: string[]; pages_scanned: number; keyboard_walk: string };
-};
 type FullRun = Run & {
   cancel_requested?: boolean;
   heartbeat_at?: number | null;
@@ -24,7 +21,7 @@ export default function RunDetail() {
   const { canWrite } = useSession();
   const run = useApi<FullRun>(`/api/runs/${runId}`, (r) => !r || isActive(r.status));
   const done = run.data?.status === "done";
-  const metrics = useApi<Metrics>(done ? `/api/runs/${runId}/metrics` : null);
+  const metrics = useApi<RunMetrics>(done ? `/api/runs/${runId}/metrics` : null);
   const briefing = useApi<Briefing>(`/api/runs/${runId}/briefing`);
   const project = useApi<Project>(run.data?.request.project_id ? `/api/projects/${run.data.request.project_id}` : null);
   const [report, setReport] = useState<string>();
@@ -85,7 +82,7 @@ export default function RunDetail() {
                   {r.status === "queued" && "Waiting for the worker. Runs execute one at a time."}
                   {r.status === "running" &&
                     (r.cancel_requested ? "Cancelling: stopping after the current action." : "Participants are using the application. This page refreshes every 2 seconds.")}
-                  {r.status === "analyzing" && "Participants have finished. Findings are being written."}
+                  {r.status === "analyzing" && "Participants have finished. The model is writing the findings."}
                   {r.status === "done" && `Finished ${when(r.finished_at)}.`}
                   {r.status === "failed" && `Failed ${when(r.finished_at)}. Steps recorded before the failure are kept.`}
                   {r.status === "cancelled" && `Cancelled ${when(r.finished_at)}. Steps recorded before cancelling are kept.`}
@@ -136,8 +133,6 @@ export default function RunDetail() {
                     {r.request.journey_snapshot?.name ?? r.request.journey}
                     {r.request.journey_snapshot?.source === "custom" && `, definition version ${r.request.journey_snapshot.version}`}
                   </dd>
-                  <dt>Decisions by</dt>
-                  <dd>{r.request.decider === "mock" ? "Mock script (fixed behaviour)" : "LLM"}</dd>
                   {r.request.twins && (
                     <>
                       <dt>Behaviour history</dt>
@@ -192,7 +187,6 @@ export default function RunDetail() {
                     <Card title="Briefing given to the participants" aside={<Tag>{b.chars} characters</Tag>}>
                       <p className="muted small">
                         Built from the project's knowledge before the run started. Participants are told to check it against the current screen.
-                        {r.request.decider === "mock" && " Mock decisions do not read it."}
                       </p>
                       <ul className="list">
                         {b.items.map((i) => (
@@ -221,23 +215,10 @@ export default function RunDetail() {
                           <Stat label="Reviewed" value={`${m.reviewed} of ${m.total_findings}`} />
                           <Stat label="Accepted of reviewed" value={m.finding_acceptance_rate === null ? "n/a" : `${m.finding_acceptance_rate}%`} />
                         </div>
-                        <Card title="Accessibility checks">
-                          <p>
-                            {m.accessibility.pages_scanned} pages scanned: {m.accessibility.failed.length} automated rules failed,{" "}
-                            {m.accessibility.passed.length} passed, {m.accessibility.inconclusive.length} inconclusive (need a person). Keyboard walk:{" "}
-                            {m.accessibility.keyboard_walk}.
-                          </p>
-                          <details>
-                            <summary>Rule names</summary>
-                            <p>Failed: {m.accessibility.failed.join(", ") || "none"}</p>
-                            <p>Inconclusive: {m.accessibility.inconclusive.join(", ") || "none"}</p>
-                            <p className="muted small">Passed: {m.accessibility.passed.join(", ") || "none"}</p>
-                          </details>
-                          <p className="muted small">Automated checks find some barriers; they do not show WCAG conformance.</p>
-                        </Card>
                       </>
                     )}
                   </Load>
+                  <AiUsage runId={runId!} />
                   <Card title="Report and export">
                     <div className="row">
                       <Busy busy={action.busy && doing === "view"} disabled={action.busy} aria-expanded={!!report} onClick={() => act("view", async () => setReport(report ? undefined : await getText(`/api/runs/${runId}/report`)))}>
@@ -264,6 +245,52 @@ export default function RunDetail() {
         }}
       </Load>
     </Page>
+  );
+}
+
+const TASKS: Record<string, string> = {
+  decide: "Choosing actions",
+  analyse: "Writing findings",
+  verify: "Checking findings against screenshots",
+  write: "Merging and grouping",
+};
+
+function AiUsage({ runId }: { runId: string }) {
+  const usage = useApi<LlmUsage>(`/api/runs/${runId}/llm-usage`);
+  return (
+    <Load from={usage}>
+      {(u) =>
+        u.sessions.length === 0 ? null : (
+          <Card title="AI usage">
+            {u.sessions.map((s, i) => (
+              <div key={i}>
+                <p>
+                  {s.kind === "reanalysis" ? "Findings written again: " : ""}
+                  {s.spent.toLocaleString()} tokens of a {s.budget.toLocaleString()} budget ({Math.round(s.share * 100)}%) in {s.calls} calls
+                  {s.failed > 0 && `, ${s.failed} failed and retried elsewhere`}
+                  {s.cached > 0 && `, ${s.cached.toLocaleString()} served from the provider's prompt cache`}.
+                  {(s.counters.notes_reused ?? 0) > 0 && ` ${s.counters.notes_reused} screenshots replaced by an earlier description of the same screen.`}
+                  {(s.counters.images_skipped ?? 0) > 0 && ` ${s.counters.images_skipped} screenshots skipped to stay within the budget.`}
+                </p>
+                <Table label="Tokens by task" head={["Task", "Calls", "Tokens", "Screenshots sent"]}>
+                  {Object.entries(s.by_task).map(([task, t]) => (
+                    <tr key={task}>
+                      <td>{TASKS[task] ?? task}</td>
+                      <td className="num">
+                        {t.calls}
+                        {t.failed > 0 && ` (${t.failed} failed)`}
+                      </td>
+                      <td className="num">{t.tokens.toLocaleString()}</td>
+                      <td className="num">{t.images}</td>
+                    </tr>
+                  ))}
+                </Table>
+              </div>
+            ))}
+          </Card>
+        )
+      }
+    </Load>
   );
 }
 

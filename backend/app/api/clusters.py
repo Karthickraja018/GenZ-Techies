@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from .. import aggregate, integrations, security
+from .. import aggregate, integrations, llm_keys, security
 from .auth import Principal, audit, owner, principal, writer
 from .projects import project
 from .routes import _report, _run, run_workspace
@@ -46,8 +46,17 @@ async def _aggregation(request: Request, run_id: str, who: Principal) -> dict:
     if record is None:
         if run["status"] != "done":
             raise HTTPException(409, "clusters are built when the run has finished")
-        record = await aggregate.aggregate(store, run, await _report(request, run_id, who))
+        record = await _build(request, run, await _report(request, run_id, who))
     return record
+
+
+async def _build(request: Request, run: dict, report: dict, force: bool = False) -> dict:
+    store = request.app.state.store
+    gateway = await llm_keys.gateway_for(store, request.app.state.gateway, run_workspace(run))
+    try:
+        return await aggregate.aggregate(store, run, report, gateway, force)
+    except aggregate.AggregationError as e:
+        raise HTTPException(503, str(e))
 
 
 async def _reviewed(store, record: dict) -> list[dict]:
@@ -61,8 +70,7 @@ async def run_aggregate(run_id: str, request: Request, force: bool = False, who:
     run = await _run(request, run_id, who)
     if run["status"] != "done":
         raise HTTPException(409, "the run has not finished")
-    gateway = None if run["request"]["decider"] == "mock" else request.app.state.gateway
-    record = await aggregate.aggregate(request.app.state.store, run, await _report(request, run_id, who), gateway, force)
+    record = await _build(request, run, await _report(request, run_id, who), force)
     await audit(request.app.state.store, who, "clusters.built", f"run:{run_id}",
                 "reused" if record["reused"] else f"{len(record['clusters'])} clusters, {record['llm_call_count']} LLM calls")
     return {k: v for k, v in record.items() if k != "clusters"} | {"clusters": len(record["clusters"])}
@@ -72,8 +80,7 @@ async def run_aggregate(run_id: str, request: Request, force: bool = False, who:
 async def list_clusters(run_id: str, request: Request, who: Principal = Depends(principal)):
     record = await _aggregation(request, run_id, who)
     return {**{k: v for k, v in record.items() if k != "clusters"},
-            "clusters": await _reviewed(request.app.state.store, record),
-            "method": aggregate.__doc__.split("Grouping keys")[1].strip() if aggregate.__doc__ else ""}
+            "clusters": await _reviewed(request.app.state.store, record)}
 
 
 async def _cluster(request: Request, cluster_id: str, who: Principal) -> tuple[dict, dict]:
@@ -132,7 +139,7 @@ async def recurring(project_id: str, request: Request, who: Principal = Depends(
     runs = [r for r in await store.list_runs(1000) if run_workspace(r) == who.workspace_id and r["status"] == "done"
             and r["request"].get("project_id") == project_id][:20]
     latest = {}
-    seen: dict[tuple, dict] = {}
+    seen: list[dict] = []
     runs.sort(key=lambda r: r["created_at"])
     records = await asyncio.gather(*(store.get_record("aggregation", r["id"]) for r in runs))
     for run, record in zip(runs, records):
@@ -141,16 +148,23 @@ async def recurring(project_id: str, request: Request, who: Principal = Depends(
         journey = run["request"]["journey"]
         latest[journey] = run["id"]
         for c in record["clusters"]:
-            key = (journey, tuple(c["key"]) if c["key"][0] != "single" else (c["title"],))
-            entry = seen.setdefault(key, {"title": c["title"], "journey": journey, "occurrences": []})
+            keys = set(c["key"])  # the same problem keeps its finding key across runs
+            entry = next((e for e in seen if e["journey"] == journey and e["keys"] & keys), None)
+            if entry is None:
+                entry = {"title": c["title"], "journey": journey, "keys": set(), "occurrences": []}
+                seen.append(entry)
+            entry["keys"] |= keys
             entry["occurrences"].append({"run_id": run["id"], "cluster_id": c["id"], "version": run["request"]["version"],
                                          "participants": c["frequency"]["participants"], "at": run["created_at"]})
     out = []
-    for (journey, _), entry in seen.items():
-        if len({o["run_id"] for o in entry["occurrences"]}) < 2:
+    for entry in seen:
+        journey, found_in = entry.pop("journey"), {o["run_id"] for o in entry["occurrences"]}
+        if len(found_in) < 2:
             continue
+        del entry["keys"]
         last = entry["occurrences"][-1]
-        out.append({**entry, "runs": len(entry["occurrences"]), "versions": sorted({o["version"] for o in entry["occurrences"]}),
+        out.append({**entry, "journey": journey, "runs": len(found_in),
+                    "versions": sorted({o["version"] for o in entry["occurrences"]}),
                     "in_latest_run": last["run_id"] == latest.get(journey),
                     "note": None if last["run_id"] == latest.get(journey) else
                     "not seen in the latest run of this journey: may be fixed, verify before closing"})

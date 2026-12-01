@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router";
 import { API_BASE, asset, patch, post, put, remove } from "../api";
 import { useAction, useApi } from "../hooks";
 import { useSession } from "../session";
@@ -331,9 +332,7 @@ function ServerStatus() {
             </dd>
             <dt>LLM models</dt>
             <dd>
-              {s.llm_lanes.length
-                ? s.llm_lanes.map((l: { model: string; rpm: number }) => `${l.model} (${l.rpm} requests/min)`).join(", ")
-                : "none configured: only mock runs are possible"}
+              <Link to="/ai-providers">API keys and supported models</Link>
             </dd>
             <dt>Execution limits</dt>
             <dd>

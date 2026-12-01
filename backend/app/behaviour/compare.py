@@ -8,7 +8,7 @@ NOTE = ("Simulated sessions. LLM decisions vary between runs, so one difference 
 
 async def compare(store: Store, a: dict, b: dict) -> dict:
     warnings = [f"{label} differs: {a['request'].get(key)} vs {b['request'].get(key)}"
-                for key, label in (("journey", "journey"), ("decider", "decider"), ("version", "shop version"))
+                for key, label in (("journey", "journey"), ("version", "shop version"))
                 if a["request"].get(key) != b["request"].get(key)]
     ta, tb = ((run["request"].get("target") or {}).get("base_url", "built-in demo shop") for run in (a, b))
     if ta != tb:
@@ -51,8 +51,8 @@ async def compare(store: Store, a: dict, b: dict) -> dict:
     reports = [await store.get_report(run["id"]) for run in (a, b)]
     changes = None
     if all(reports):
-        keyed = [{(f["rule"], f["page"], f["title"]): f for f in r["findings"]} for r in reports]
-        brief = lambda f: {k: f[k] for k in ("rule", "page", "title", "severity", "personas")}
+        keyed = [{f["key"]: f for f in r["findings"]} for r in reports]
+        brief = lambda f: {k: f[k] for k in ("key", "page", "title", "severity", "personas")}
         changes = {
             "only_in_a": [brief(f) for k, f in keyed[0].items() if k not in keyed[1]],
             "only_in_b": [brief(f) for k, f in keyed[1].items() if k not in keyed[0]],
