@@ -39,13 +39,18 @@ export default function Compare() {
     <Page title="Compare runs" intro="Before and after: use the same journey, participants and mode, and change only the version.">
       <Load from={runs}>
         {() => (
-          <div className="row filters">
+          <div className="filters">
             {pick("a", "A (before)", a)}
             {pick("b", "B (after)", b)}
           </div>
         )}
       </Load>
-      {(!a || !b) && <Empty>Choose two finished runs.</Empty>}
+      {(!a || !b) && (
+        <Empty>
+          Choose two finished runs. A is the earlier version, B the later one: you will see each participant's outcome and behaviour side by
+          side, and which findings appear in only one of them.
+        </Empty>
+      )}
       {a && a === b && <Empty>Choose two different runs.</Empty>}
       <Load from={result}>
         {(c) => (
@@ -64,6 +69,7 @@ export default function Compare() {
             <p className="muted">{c.note}</p>
             <Card title="Participants" aside={<span className="small"><Link to={`/runs/${c.run_a}`}>Run A</Link> | <Link to={`/runs/${c.run_b}`}>Run B</Link></span>}>
               {c.twins.length === 0 && <Empty>The runs share no participants.</Empty>}
+              <div className="grid wide">
               {c.twins.map((t) => (
                 <div key={t.persona}>
                   <h3>{name(t.persona)}</h3>
@@ -97,11 +103,12 @@ export default function Compare() {
                   </Table>
                 </div>
               ))}
+              </div>
             </Card>
             {c.findings ? (
               <>
                 <p>{c.findings.in_both} findings appear in both runs.</p>
-                <div className="grid">
+                <div className="grid fill">
                   <FindingList title="Only in A (not seen in B)" items={c.findings.only_in_a} />
                   <FindingList title="Only in B (new in B)" items={c.findings.only_in_b} />
                 </div>

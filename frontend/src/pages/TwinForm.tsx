@@ -70,8 +70,8 @@ function TwinForm({ initial, submit, askReason, onSave }: {
   };
 
   return (
-    <form onSubmit={save}>
-      <div className="grid">
+    <form onSubmit={save} className="stack fill">
+      <div className="grid fill">
         <Card title="Identity and goals">
           <div className="form">
             <Field label="Name">
@@ -135,15 +135,17 @@ function TwinForm({ initial, submit, askReason, onSave }: {
           </div>
         </Card>
       </div>
-      {askReason && (
-        <Field label="Why are you changing it?" hint="Saved with the new version.">
-          <input required maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
-        </Field>
-      )}
-      <ErrorNote message={error} />
-      <Busy className="button primary" busy={busy}>
-        {submit}
-      </Busy>
+      <div className="action-bar">
+        <ErrorNote message={error} />
+        {askReason && (
+          <Field label="Why are you changing it?" hint="Saved with the new version.">
+            <input required maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+          </Field>
+        )}
+        <Busy className="button primary" busy={busy}>
+          {submit}
+        </Busy>
+      </div>
     </form>
   );
 }
@@ -209,7 +211,7 @@ export function NewTwin() {
               Draft written by {draft.model}. It is a starting point, not a validated profile: check every field before saving.
             </p>
           )}
-          <div key={draft?.n ?? 0}>{form(draft ? { ...BLANK, ...draft.profile } : BLANK)}</div>
+          <div key={draft?.n ?? 0} className="stack fill">{form(draft ? { ...BLANK, ...draft.profile } : BLANK)}</div>
         </>
       )}
     </Page>

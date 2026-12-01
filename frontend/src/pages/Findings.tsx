@@ -4,7 +4,7 @@ import { asset, patch, post } from "../api";
 import { useAction, useApi, useNames } from "../hooks";
 import { useSession } from "../session";
 import type { Finding, FindingsReport, KnowledgeEntry, Run, ReviewStatus } from "../types";
-import { Badge, Busy, Card, Empty, ErrorNote, Load, Page, Screenshot, Tag, when } from "../ui";
+import { Badge, Busy, Card, Empty, ErrorNote, Load, Meter, Page, Screenshot, Tag, when } from "../ui";
 
 const FILTERS = [
   ["band", "Priority"],
@@ -56,10 +56,14 @@ export default function Findings() {
           const count = (s: ReviewStatus) => r.findings.filter((f) => f.review_status === s).length;
           return (
             <>
-              <p role="status">
-                {r.findings.length} findings: {count("pending")} pending, {count("accepted")} accepted, {count("rejected")}{" "}
-                rejected.
-              </p>
+              <div className="filters">
+                <p role="status">
+                  <strong>{r.findings.length} findings</strong>
+                </p>
+                <div className="grow">
+                  <Meter values={{ accepted: count("accepted"), rejected: count("rejected"), pending: count("pending") }} />
+                </div>
+              </div>
               {r.warnings.map((w) => (
                 <p key={w} className="note warn">
                   {w}
@@ -83,7 +87,7 @@ export default function Findings() {
                   </button>
                 </p>
               ) : (
-                <div className="row filters">
+                <div className="filters">
                   {FILTERS.map(([key, label]) => (
                     <label key={key}>
                       {label}{" "}
@@ -115,16 +119,43 @@ export default function Findings() {
                   </ul>
                 </details>
               )}
-              {shown.map((f) => (
-                <FindingCard key={f.id} runId={runId!} projectId={run.data?.request.project_id ?? null} finding={f as Extended}
-                  open={!!target} onChange={report.reload} />
-              ))}
+              {shown.length > 0 && (
+                <div className={shown.length > 1 ? "triage fill" : "stack fill"}>
+                  {shown.length > 1 && (
+                    <ul className="triage-index" aria-label="Findings by priority">
+                      {shown.map((f) => (
+                        <li key={f.id}>
+                          <button type="button" onClick={() => jump(f.id)}>
+                            <Badge value={f.priority_band} label={`${f.priority_band} ${f.priority}`} />
+                            <span>
+                              {f.id} {f.title}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="stack">
+                    {shown.map((f) => (
+                      <FindingCard key={f.id} runId={runId!} projectId={run.data?.request.project_id ?? null} finding={f as Extended}
+                        open={!!target} onChange={report.reload} />
+                    ))}
+                  </div>
+                </div>
+              )}
             </>
           );
         }}
       </Load>
     </Page>
   );
+}
+
+/** Bring a finding into view and move the keyboard to it. */
+function jump(id: string) {
+  const card = document.getElementById(`finding-${id}`);
+  card?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  card?.querySelector<HTMLElement>("summary")?.focus({ preventScroll: true });
 }
 
 type Extended = Finding & {
@@ -218,6 +249,8 @@ function FindingCard({ runId, projectId, finding: f, open, onChange }: {
 
   return (
     <Card
+      id={`finding-${f.id}`}
+      className={`band-${f.priority_band}`}
       title={
         <>
           <span className="muted">{f.id}</span> {f.title}
@@ -243,6 +276,8 @@ function FindingCard({ runId, projectId, finding: f, open, onChange }: {
           "{f.previously_rejected.reason}". It is shown again so you can decide.
         </p>
       )}
+      <div className="finding">
+      <div>
       <p>{f.explanation}</p>
       <p>
         <strong>Suggested fix:</strong> {f.suggested_fix}
@@ -315,6 +350,11 @@ function FindingCard({ runId, projectId, finding: f, open, onChange }: {
         )}
         {expanded && <Notes runId={runId} finding={f} projectId={projectId} />}
       </details>
+      </div>
+      <div className="finding-side">
+      {f.evidence[0] && (
+        <Screenshot src={f.evidence[0].screenshot_url && asset(f.evidence[0].screenshot_url)} alt={`First evidence for ${f.id}`} />
+      )}
       {canWrite && <div className="review">
         <input
           aria-label={`Review comment for ${f.id}`}
@@ -336,6 +376,8 @@ function FindingCard({ runId, projectId, finding: f, open, onChange }: {
         )}
       </div>}
       <ErrorNote message={error} />
+      </div>
+      </div>
     </Card>
   );
 }

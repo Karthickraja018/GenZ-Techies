@@ -1,7 +1,8 @@
+import { useState } from "react";
 import { Link } from "react-router";
 import { useApi, useNames } from "../hooks";
 import type { RunListItem } from "../types";
-import { Badge, Empty, isActive, Load, Page, Table, Tag, when, words } from "../ui";
+import { Badge, Card, Empty, isActive, Load, Page, Stat, Table, Tag, Trace, when, words } from "../ui";
 
 export function RunTable({ runs }: { runs: RunListItem[] }) {
   const name = useNames();
@@ -22,7 +23,16 @@ export function RunTable({ runs }: { runs: RunListItem[] }) {
             {r.request.twins ? <Tag>twins</Tag> : "personas"}
           </td>
           <td>{r.request.personas.map((p) => r.request.twin_snapshots?.[p]?.persona.name ?? name(p)).join(", ")}</td>
-          <td className="num">{r.status === "done" ? `${r.completed} of ${r.request.personas.length}` : "-"}</td>
+          <td className="num">
+            {r.summary.length > 0 && (
+              <span className="mini">
+                {r.summary.map((s) => (
+                  <Trace key={s.persona} steps={s.steps} max={Math.max(...r.summary.map((x) => x.steps))} outcome={s.outcome} />
+                ))}
+              </span>
+            )}
+            {r.status === "done" ? `${r.completed} of ${r.request.personas.length}` : "-"}
+          </td>
           <td className="num">{r.findings ?? "-"}</td>
           <td className="nowrap">
             <Link to={`/runs/${r.run_id}/replay`}>Replay</Link>
@@ -39,8 +49,40 @@ export function RunTable({ runs }: { runs: RunListItem[] }) {
   );
 }
 
+/** The newest runs, for screens whose own list is short: the way back to results from there. */
+export function LatestRuns({ title = "Latest runs", only }: { title?: string; only?: (run: RunListItem) => boolean }) {
+  const runs = useApi<RunListItem[]>("/api/runs", (r) => !!r?.some((x) => isActive(x.status)));
+  return (
+    <Card title={title} className="fill" aside={<Link to="/runs">All runs</Link>}>
+      <Load from={runs} rows={2}>
+        {(rows) => {
+          const shown = (only ? rows.filter(only) : rows).slice(0, 8);
+          return shown.length === 0 ? (
+            <Empty>
+              No runs to show yet. <Link to="/runs/new">Set up a run</Link> and its results appear here.
+            </Empty>
+          ) : (
+            <RunTable runs={shown} />
+          );
+        }}
+      </Load>
+    </Card>
+  );
+}
+
 export default function Runs() {
   const runs = useApi<RunListItem[]>("/api/runs", (r) => !!r?.some((x) => isActive(x.status)));
+  const [status, setStatus] = useState("");
+  const [search, setSearch] = useState("");
+  const name = useNames();
+  const all = runs.data ?? [];
+  const shown = all.filter(
+    (r) =>
+      (!status || (status === "active" ? isActive(r.status) : r.status === status)) &&
+      `${r.run_id} ${r.request.journey_snapshot?.name ?? words(r.request.journey)} ${r.request.version} ${r.request.personas.map(name).join(" ")}`
+        .toLowerCase()
+        .includes(search.toLowerCase()),
+  );
   return (
     <Page
       title="Runs and reports"
@@ -51,8 +93,43 @@ export default function Runs() {
         </Link>
       }
     >
+      {runs.data && (
+        <div className="stats">
+          <Stat label="Runs listed" value={all.length} />
+          <Stat label="In progress" value={all.filter((r) => isActive(r.status)).length} />
+          <Stat label="Finished" value={all.filter((r) => r.status === "done").length} />
+          <Stat label="Failed" value={all.filter((r) => r.status === "failed").length} />
+        </div>
+      )}
+      <div className="filters">
+        <label className="grow">
+          Search <input type="search" placeholder="Journey, version or participant" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </label>
+        <label>
+          Status{" "}
+          <select value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">All</option>
+            <option value="active">In progress</option>
+            <option value="done">Finished</option>
+            <option value="failed">Failed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </label>
+      </div>
       <Load from={runs}>
-        {(rows) => (rows.length === 0 ? <Empty>No runs yet.</Empty> : <RunTable runs={rows} />)}
+        {(rows) =>
+          rows.length === 0 ? (
+            <Empty>
+              No runs yet. <Link to="/runs/new">Set up the first run.</Link>
+            </Empty>
+          ) : shown.length === 0 ? (
+            <Empty>No run matches this search and status.</Empty>
+          ) : (
+            <div className="panel fill">
+              <RunTable runs={shown} />
+            </div>
+          )
+        }
       </Load>
     </Page>
   );

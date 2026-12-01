@@ -5,6 +5,7 @@ import { useAction, useApi } from "../hooks";
 import { useSession } from "../session";
 import type { Application, JourneyDef } from "../types";
 import { Busy, Card, Empty, ErrorNote, Field, Load, Page, Tag, when } from "../ui";
+import { LatestRuns } from "./Runs";
 
 export function Journeys() {
   const { canWrite } = useSession();
@@ -24,16 +25,17 @@ export function Journeys() {
         )
       }
     >
-      <div className="row filters">
+      <div className="filters">
         <label className="check">
           <input type="checkbox" checked={inactive} onChange={(e) => setInactive(e.target.checked)} /> Show inactive journeys
         </label>
+        {journeys.data && <p className="muted small count">{journeys.data.length} journeys</p>}
       </div>
       <Load from={journeys}>
         {(rows) => (
           <div className="grid">
             {rows.map((j) => (
-              <Card key={j.id} title={<Link to={`/journeys/${j.id}`}>{j.name}</Link>}>
+              <Card key={j.id} className="entry" title={<Link to={`/journeys/${j.id}`}>{j.name}</Link>}>
                 <p className="row">
                   <Tag>{j.source === "builtin" ? "built in" : `version ${j.version}`}</Tag>
                   <Tag>{appName(j.application_id)}</Tag>
@@ -50,6 +52,7 @@ export function Journeys() {
           </div>
         )}
       </Load>
+      <LatestRuns />
     </Page>
   );
 }
@@ -103,6 +106,7 @@ export function JourneyDetail() {
         {(j) => (
           <>
             {!j.active && <p className="note warn">Inactive: it cannot be chosen for new runs. Earlier runs keep their copy.</p>}
+            <div className="split">
             <Card title="Definition">
               <dl className="facts">
                 <dt>Goal</dt>
@@ -137,6 +141,8 @@ export function JourneyDetail() {
                 ))}
               </ul>
             </Card>
+            </div>
+            <LatestRuns title="Latest runs of this journey" only={(r) => r.request.journey === j.id} />
           </>
         )}
       </Load>
@@ -233,8 +239,8 @@ function JourneyForm({ apps, journey, initialApp }: { apps: Application[]; journ
     });
   };
   return (
-    <form onSubmit={save}>
-      <div className="grid">
+    <form onSubmit={save} className="stack fill">
+      <div className="grid fill">
         <Card title="What and where">
           <div className="form">
             <Field label="Name">
@@ -280,15 +286,17 @@ function JourneyForm({ apps, journey, initialApp }: { apps: Application[]; journ
           </div>
         </Card>
       </div>
-      {journey && (
-        <Field label="Why are you changing it?">
-          <input required maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
-        </Field>
-      )}
-      <ErrorNote message={error} />
-      <Busy className="button primary" busy={busy}>
-        {journey ? `Save as version ${journey.version + 1}` : "Create journey"}
-      </Busy>
+      <div className="action-bar">
+        <ErrorNote message={error} />
+        {journey && (
+          <Field label="Why are you changing it?">
+            <input required maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
+          </Field>
+        )}
+        <Busy className="button primary" busy={busy}>
+          {journey ? `Save as version ${journey.version + 1}` : "Create journey"}
+        </Busy>
+      </div>
     </form>
   );
 }

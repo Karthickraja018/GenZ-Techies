@@ -47,7 +47,7 @@ function StepNetwork({ runId, persona, step }: { runId: string; persona: string;
   const events = useApi<NetworkEvent[]>(step.network_count ? `/api/runs/${runId}/network-events?persona=${persona}&step=${step.step}` : null);
   const start = step.t_start ?? step.at ?? 0;
   return (
-    <Card title="Timing and network">
+    <Card title="Timing and network" className="fill">
       <dl className="facts">
         <dt>Time</dt>
         <dd>{clock(step.t_start ?? step.at)}</dd>
@@ -191,7 +191,21 @@ export default function Replay() {
               </div>
               {person.reason && <p className="muted">{person.reason}</p>}
               <ParticipantEvidence person={person as PersonaExtra} />
-              <div className="replay">
+              <div className="scrub" role="group" aria-label="Step overview">
+                {events.map((e, i) => (
+                  <button
+                    key={e.step}
+                    type="button"
+                    aria-label={`Go to step ${e.step}`}
+                    aria-pressed={i === index}
+                    title={`Step ${e.step}: ${describe(e)}`}
+                    className={problem(e)?.tone}
+                    onClick={() => go(person.persona, e.step)}
+                  />
+                ))}
+              </div>
+              <div className="replay fill">
+                <div className="timeline-box">
                 <ol className="timeline" aria-label="Timeline" ref={timeline}>
                   {events.map((e, i) => {
                     const issue = problem(e);
@@ -218,9 +232,10 @@ export default function Replay() {
                     );
                   })}
                 </ol>
+                </div>
 
                 {step ? (
-                  <div>
+                  <div className="stack">
                     <div className="row spread">
                       <h2>
                         Step {step.step}: {describe(step)}
@@ -250,6 +265,7 @@ export default function Replay() {
                       )}
                     </div>
 
+                    <div className="grid">
                     <Card title="Recorded facts">
                       <dl className="facts">
                         <dt>Page</dt>
@@ -270,8 +286,6 @@ export default function Replay() {
                       </dl>
                     </Card>
 
-                    <StepNetwork runId={runId!} persona={person.persona} step={step as Extra} />
-
                     {(step.reason || step.friction_note) && (
                       <Card title="Rationale recorded during the run" aside={<Tag>LLM statement, not evidence</Tag>}>
                         <dl className="facts">
@@ -284,6 +298,9 @@ export default function Replay() {
                         </dl>
                       </Card>
                     )}
+                    </div>
+
+                    <StepNetwork runId={runId!} persona={person.persona} step={step as Extra} />
 
                     {findingsAt(person.persona, step.step).length > 0 && (
                       <Card title="Findings that cite this step">

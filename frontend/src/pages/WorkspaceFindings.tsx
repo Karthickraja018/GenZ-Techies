@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { useApi, useNames } from "../hooks";
 import type { Band, Project, ReviewStatus } from "../types";
-import { Badge, Empty, Load, Page, Table, Tag, when } from "../ui";
+import { Badge, Empty, Load, Page, Stat, Table, Tag, when } from "../ui";
 
 interface Row {
   id: string;
@@ -30,7 +30,14 @@ export default function WorkspaceFindings() {
   const name = useNames();
   return (
     <Page title="All findings" intro="Findings from the 25 newest finished runs in this workspace.">
-      <div className="row filters">
+      {rows.data && (
+        <div className="stats">
+          {(["critical", "high", "medium", "low"] as const).map((b) => (
+            <Stat key={b} label={`${b[0].toUpperCase()}${b.slice(1)} priority`} value={rows.data!.filter((f) => f.priority_band === b).length} />
+          ))}
+        </div>
+      )}
+      <div className="filters">
         <label>
           Project{" "}
           <select value={project} onChange={(e) => setProject(e.target.value)}>
@@ -69,6 +76,7 @@ export default function WorkspaceFindings() {
           ) : (
             <>
               <p role="status">{list.length} findings.</p>
+              <div className="panel fill">
               <Table label="Findings" head={["Finding", "Priority", "Review", "Run", "Known issue"]}>
                 {list.map((f) => (
                   <tr key={`${f.run_id}/${f.id}`}>
@@ -94,6 +102,7 @@ export default function WorkspaceFindings() {
                   </tr>
                 ))}
               </Table>
+              </div>
             </>
           )
         }

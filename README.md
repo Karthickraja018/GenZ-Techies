@@ -8,7 +8,7 @@ step is recorded, and an LLM writes prioritized findings from that evidence for 
 Backend (PowerShell, from `backend/`):
 
 ```powershell
-pip install -r requirements-dev.txt
+python -m pip install -r requirements-dev.txt
 playwright install chromium
 copy .env.example .env      # add LLM keys; leave Supabase empty to use local files
 uvicorn app.main:app --port 8000

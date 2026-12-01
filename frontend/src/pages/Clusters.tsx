@@ -59,9 +59,11 @@ export default function Clusters() {
               {a.clusters.length} groups from {a.source_findings} findings. Built {when(a.completed_at)} with {a.aggregation_version}, {a.llm_call_count} LLM call(s).
             </p>
             {a.clusters.length === 0 && <Empty>No findings, so nothing to group.</Empty>}
-            {a.clusters.map((c) => (
-              <ClusterCard key={c.id} runId={runId!} cluster={c} onChange={data.reload} />
-            ))}
+            <div className="grid">
+              {a.clusters.map((c) => (
+                <ClusterCard key={c.id} runId={runId!} cluster={c} onChange={data.reload} />
+              ))}
+            </div>
           </>
         )}
       </Load>

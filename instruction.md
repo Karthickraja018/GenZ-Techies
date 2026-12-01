@@ -41,7 +41,7 @@ From `backend/`, in PowerShell:
 
 ```powershell
 python -m venv .venv; .\.venv\Scripts\Activate.ps1
-pip install -r requirements-dev.txt
+python -m pip install -r requirements-dev.txt
 playwright install chromium
 copy .env.example .env          # add keys; leave Supabase empty for local files
 uvicorn app.main:app --port 8000     # no --reload on Windows; set PORT if you change the port

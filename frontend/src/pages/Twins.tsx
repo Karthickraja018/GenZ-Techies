@@ -4,6 +4,7 @@ import { useApi } from "../hooks";
 import { useSession } from "../session";
 import type { Twin } from "../types";
 import { Card, Empty, Load, Page, Tag } from "../ui";
+import { LatestRuns } from "./Runs";
 
 export default function Twins() {
   const twins = useApi<(Twin & { active?: boolean })[]>("/api/twins");
@@ -23,8 +24,8 @@ export default function Twins() {
         )
       }
     >
-      <div className="row filters">
-        <label>
+      <div className="filters">
+        <label className="grow">
           Search <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
         </label>
         <label>
@@ -58,7 +59,7 @@ export default function Twins() {
           return (
             <div className="grid">
               {shown.map((t) => (
-                <Card key={t.id} title={<Link to={`/twins/${t.id}`}>{t.profile.name}</Link>}>
+                <Card key={t.id} className="entry" title={<Link to={`/twins/${t.id}`}>{t.profile.name}</Link>}>
                   <p className="row">
                     <Tag>{t.source}</Tag>
                     <Tag>version {t.current_version}</Tag>
@@ -74,6 +75,7 @@ export default function Twins() {
           );
         }}
       </Load>
+      <LatestRuns title="Latest runs with digital twins" only={(r) => !!r.request.twins} />
     </Page>
   );
 }

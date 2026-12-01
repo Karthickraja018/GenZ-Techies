@@ -8,9 +8,9 @@ export default function Audit() {
   const [filter, setFilter] = useState("");
   return (
     <Page title="Activity log" intro="Who did what in this workspace. Passwords, tokens and keys are never recorded.">
-      <div className="row filters">
-        <label>
-          Filter <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} />
+      <div className="filters">
+        <label className="grow">
+          Filter <input type="search" placeholder="Person, action, record or detail" value={filter} onChange={(e) => setFilter(e.target.value)} />
         </label>
       </div>
       <Load from={log}>
@@ -19,6 +19,7 @@ export default function Audit() {
           return shown.length === 0 ? (
             <Empty>No activity recorded.</Empty>
           ) : (
+            <div className="panel fill">
             <Table label="Activity" head={["When", "Who", "Action", "Record", "Detail"]}>
               {shown.map((r) => (
                 <tr key={r.id}>
@@ -32,6 +33,7 @@ export default function Audit() {
                 </tr>
               ))}
             </Table>
+            </div>
           );
         }}
       </Load>

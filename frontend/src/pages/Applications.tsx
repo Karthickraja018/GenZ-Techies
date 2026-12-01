@@ -5,6 +5,7 @@ import { useAction, useApi } from "../hooks";
 import { useSession } from "../session";
 import type { Application, Environment, JourneyDef, Preflight, Project } from "../types";
 import { Badge, Busy, Card, Empty, ErrorNote, Field, Load, Page, Table, Tag, when } from "../ui";
+import { LatestRuns } from "./Runs";
 
 type EnvDraft = Pick<Environment, "name" | "base_url">;
 
@@ -62,8 +63,8 @@ export function Applications() {
   };
   return (
     <Page title="Applications" intro="Web applications to test, with their environments. The built-in demo shop is always available.">
-      <div className="grid">
-        <Card title="Registered applications">
+      <div className={canWrite ? "split" : "stack"}>
+        <Card title="Registered applications" className="fill">
           <Load from={apps}>
             {(rows) =>
               rows.length === 0 ? (
@@ -109,6 +110,7 @@ export function Applications() {
           </Card>
         )}
       </div>
+      <LatestRuns />
     </Page>
   );
 }
@@ -237,6 +239,10 @@ export function ApplicationDetail() {
                 }
               </Load>
             </Card>
+            <LatestRuns
+              title="Latest runs of these journeys"
+              only={(r) => !!journeys.data?.some((j) => j.id === r.request.journey)}
+            />
           </>
         )}
       </Load>

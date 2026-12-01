@@ -4,7 +4,7 @@ import { download, getText, post } from "../api";
 import { useAction, useApi, useNames } from "../hooks";
 import { useSession } from "../session";
 import type { Briefing, FindingsReport, LlmUsage, Project, Run, RunMetrics } from "../types";
-import { Badge, Busy, Card, Confirm, Empty, ErrorNote, isActive, Load, Page, Stat, Table, Tag, when, words } from "../ui";
+import { Badge, Busy, Card, Confirm, Empty, ErrorNote, isActive, Load, Page, Stat, Table, Tag, Trace, when, words } from "../ui";
 
 type FullRun = Run & {
   cancel_requested?: boolean;
@@ -75,8 +75,22 @@ export default function RunDetail() {
         {(r) => {
           const waiting = r.request.personas.filter((p) => !r.summary.some((s) => s.persona === p));
           const target = r.request.target;
+          const longest = Math.max(1, ...r.summary.map((s) => s.steps));
           return (
             <>
+              {done && (
+                <Load from={metrics} rows={1}>
+                  {(m) => (
+                    <div className="stats">
+                      <Stat label="Journey completion" value={`${m.journey_completion_rate}%`} hint={`${m.personas} participants`} />
+                      <Stat label="Findings" value={m.total_findings} to={`/runs/${runId}/findings`} />
+                      <Stat label="Reviewed" value={`${m.reviewed} of ${m.total_findings}`} />
+                      <Stat label="Accepted of reviewed" value={m.finding_acceptance_rate === null ? "n/a" : `${m.finding_acceptance_rate}%`} />
+                    </div>
+                  )}
+                </Load>
+              )}
+              <div className="split">
               <Card title="Progress" aside={<Badge value={r.status} />}>
                 <p role="status">
                   {r.status === "queued" && "Waiting for the worker. Runs execute one at a time."}
@@ -142,8 +156,18 @@ export default function RunDetail() {
                 </dl>
               </Card>
 
-              <Card title="Participants">
-                <Table label="Participants" head={["Participant", "Outcome", "Steps", "Duration", "Reason", "Evidence"]}>
+              {done ? (
+                <AiUsage runId={runId!} />
+              ) : (
+                <Card title="What happens next">
+                  <p>When the run finishes you can review its findings, see the problems participants share and compare it with another run.</p>
+                  <p className="muted">Replay is available while the run is in progress.</p>
+                </Card>
+              )}
+              </div>
+
+              <Card title="Participants" className={done ? undefined : "fill"}>
+                <Table label="Participants" head={["Participant", "Route", "Outcome", "Steps", "Duration", "Reason", "Evidence"]}>
                   {r.summary.map((s) => {
                     const snapshot = r.request.twin_snapshots?.[s.persona];
                     return (
@@ -156,6 +180,9 @@ export default function RunDetail() {
                               {snapshot.history_status === "unavailable" && " (history unavailable)"}
                             </div>
                           )}
+                        </td>
+                        <td>
+                          <Trace steps={s.steps} max={longest} outcome={s.outcome} />
                         </td>
                         <td>{s.outcome ? <Badge value={s.outcome} /> : <Badge value="running" />}</td>
                         <td className="num">{s.steps}</td>
@@ -171,6 +198,7 @@ export default function RunDetail() {
                     waiting.map((p) => (
                       <tr key={p}>
                         <td>{r.request.twin_snapshots?.[p]?.persona.name ?? name(p)}</td>
+                        <td />
                         <td>
                           <Badge value="queued" label="not started" />
                         </td>
@@ -205,20 +233,7 @@ export default function RunDetail() {
               </Load>
 
               {done && (
-                <>
-                  <Load from={metrics}>
-                    {(m) => (
-                      <>
-                        <div className="stats">
-                          <Stat label="Journey completion" value={`${m.journey_completion_rate}%`} hint={`${m.personas} participants`} />
-                          <Stat label="Findings" value={m.total_findings} to={`/runs/${runId}/findings`} />
-                          <Stat label="Reviewed" value={`${m.reviewed} of ${m.total_findings}`} />
-                          <Stat label="Accepted of reviewed" value={m.finding_acceptance_rate === null ? "n/a" : `${m.finding_acceptance_rate}%`} />
-                        </div>
-                      </>
-                    )}
-                  </Load>
-                  <AiUsage runId={runId!} />
+                <div className="grid fill">
                   <Card title="Report and export">
                     <div className="row">
                       <Busy busy={action.busy && doing === "view"} disabled={action.busy} aria-expanded={!!report} onClick={() => act("view", async () => setReport(report ? undefined : await getText(`/api/runs/${runId}/report`)))}>
@@ -238,7 +253,7 @@ export default function RunDetail() {
                     {report && <pre className="report">{report}</pre>}
                   </Card>
                   {canWrite && <JiraExport runId={runId!} />}
-                </>
+                </div>
               )}
             </>
           );

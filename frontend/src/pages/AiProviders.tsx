@@ -27,9 +27,11 @@ export default function AiProviders() {
                 the saved keys.
               </p>
             )}
-            {s.providers.map((p) => (
-              <ProviderCard key={p.id} provider={p} canStore={s.can_store} reload={setup.reload} />
-            ))}
+            <div className="grid">
+              {s.providers.map((p) => (
+                <ProviderCard key={p.id} provider={p} canStore={s.can_store} reload={setup.reload} />
+              ))}
+            </div>
             <Models setup={s} />
           </>
         )}
@@ -244,7 +246,7 @@ function Models({ setup }: { setup: LlmSetup }) {
     </Table>
   );
   return (
-    <Card title="Supported vision models">
+    <Card title="Supported vision models" className="fill">
       <p className="muted">
         These models read the screenshot of each step. They are listed in order of preference: your keys are tried on a
         model before the next model is used.

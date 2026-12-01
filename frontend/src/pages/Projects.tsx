@@ -4,9 +4,9 @@ import { patch, post } from "../api";
 import { useAction, useApi } from "../hooks";
 import { useSession } from "../session";
 import type { Project, RunListItem } from "../types";
-import { Busy, Card, Empty, ErrorNote, Field, isActive, Load, Page, Table, Tag, when } from "../ui";
+import { Busy, Card, Empty, ErrorNote, Field, isActive, Load, Page, Stat, Table, Tag, when } from "../ui";
 import { ProjectKnowledge } from "./Knowledge";
-import { RunTable } from "./Runs";
+import { LatestRuns, RunTable } from "./Runs";
 
 type Draft = Pick<Project, "name" | "description" | "client_label">;
 
@@ -20,12 +20,14 @@ function ProjectForm({ initial, submit, onSave }: { initial: Draft; submit: stri
   };
   return (
     <form onSubmit={save} className="form">
-      <Field label="Name">
-        <input required maxLength={80} value={draft.name} onChange={set("name")} />
-      </Field>
-      <Field label="Client (optional)">
-        <input maxLength={80} value={draft.client_label} onChange={set("client_label")} />
-      </Field>
+      <div className="fields">
+        <Field label="Name">
+          <input required maxLength={80} value={draft.name} onChange={set("name")} />
+        </Field>
+        <Field label="Client (optional)">
+          <input maxLength={80} value={draft.client_label} onChange={set("client_label")} />
+        </Field>
+      </div>
       <Field label="Description (optional)">
         <textarea maxLength={600} rows={3} value={draft.description} onChange={set("description")} />
       </Field>
@@ -44,8 +46,16 @@ export function Projects() {
   const navigate = useNavigate();
   return (
     <Page title="Projects" intro="Group test runs by client work.">
-      <div className="grid">
+      {projects.data && (
+        <div className="stats">
+          <Stat label="Projects shown" value={projects.data.length} />
+          <Stat label="Runs across them" value={projects.data.reduce((n, p) => n + p.run_count, 0)} />
+          <Stat label="Most recent run" value={when(Math.max(0, ...projects.data.map((p) => p.last_run_at ?? 0)))} />
+        </div>
+      )}
+      <div className={canWrite ? "split" : "stack"}>
         <Card
+          className="fill"
           title="Your projects"
           aside={
             <label className="check">
@@ -56,7 +66,7 @@ export function Projects() {
           <Load from={projects}>
             {(rows) =>
               rows.length === 0 ? (
-                <Empty>No projects yet.</Empty>
+                <Empty>No projects yet. Name one to start collecting its runs, notes and known issues.</Empty>
               ) : (
                 <Table label="Projects" head={["Project", "Client", "Runs", "Last run"]}>
                   {rows.map((p) => (
@@ -84,6 +94,7 @@ export function Projects() {
           </Card>
         )}
       </div>
+      <LatestRuns />
     </Page>
   );
 }
@@ -122,6 +133,11 @@ export function ProjectDetail() {
         {(p) => (
           <>
             {p.archived && <p className="note warn">This project is archived. Its history stays readable; new runs are disabled.</p>}
+            <div className="stats">
+              <Stat label="Runs" value={p.run_count} />
+              <Stat label="Last run" value={when(p.last_run_at)} />
+              <Stat label="Created" value={when(p.created_at)} />
+            </div>
             <h2 className="section">Tester knowledge</h2>
             <ProjectKnowledge projectId={p.id} />
             <Card title="Run history">
@@ -129,7 +145,7 @@ export function ProjectDetail() {
                 {(rows) => (rows.length === 0 ? <Empty>No runs in this project yet.</Empty> : <RunTable runs={rows} />)}
               </Load>
             </Card>
-            <div className="grid">
+            <div className="stack fill">
               <Card title="Details">
                 <ProjectForm
                   key={p.updated_at}
@@ -151,7 +167,7 @@ export function ProjectDetail() {
                   </p>
                 )}
               </Card>
-              <Card title={p.archived ? "Restore" : "Archive"}>
+              <Card title={p.archived ? "Restore" : "Archive"} className="fill">
                 <p>
                   {p.archived
                     ? "Return this project to the active list."

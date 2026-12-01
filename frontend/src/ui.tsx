@@ -29,14 +29,20 @@ export function Page({ title, intro, actions, back, children }: {
         </div>
         {actions && <div className="row">{actions}</div>}
       </header>
-      {children}
+      <div className="page-body">{children}</div>
     </>
   );
 }
 
-export function Card({ title, aside, children }: { title?: ReactNode; aside?: ReactNode; children: ReactNode }) {
+export function Card({ title, aside, className, id, children }: {
+  title?: ReactNode;
+  aside?: ReactNode;
+  className?: string;
+  id?: string;
+  children: ReactNode;
+}) {
   return (
-    <section className="card">
+    <section className={className ? `card ${className}` : "card"} id={id}>
       {title && (
         <div className="card-head">
           <h2>{title}</h2>
@@ -55,7 +61,11 @@ export const ErrorNote = ({ message }: { message?: string }) =>
     </p>
   ) : null;
 
-export const Empty = ({ children }: { children: ReactNode }) => <p className="empty">{children}</p>;
+export const Empty = ({ children }: { children: ReactNode }) => (
+  <p className="empty fill">
+    <span>{children}</span>
+  </p>
+);
 
 /**
  * Loading, error and success states for one request. The placeholder appears only after 150 ms (CSS), so fast
@@ -173,6 +183,41 @@ const TONES: Record<string, [tone: string, icon: string]> = {
   medium: ["warning", "◆"],
   low: ["neutral", "▽"],
 };
+
+const tone = (value: string) => TONES[value]?.[0] ?? "neutral";
+
+/** Parts of a whole as one bar. The counts are printed as badges below, so nothing depends on colour. */
+export function Meter({ values, legend = true }: { values: Record<string, number>; legend?: boolean }) {
+  const parts = Object.entries(values);
+  return (
+    <div>
+      <div className="meter" aria-hidden="true">
+        {parts
+          .filter(([, n]) => n > 0)
+          .map(([key, n]) => (
+            <i key={key} className={`t-${tone(key)}`} style={{ flexGrow: n }} />
+          ))}
+      </div>
+      {legend && (
+        <div className="meter-key">
+          {parts.map(([key, n]) => (
+            <Badge key={key} value={key} label={`${n} ${key}`} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One participant's route: its length is the steps taken, its end marker the outcome. Decorative beside text. */
+export function Trace({ steps, max, outcome }: { steps: number; max: number; outcome: string | null }) {
+  return (
+    <span className="trace" aria-hidden="true">
+      <span className="trace-line" style={{ width: `calc(${Math.min(1, steps / Math.max(1, max))} * (100% - 20px))` }} />
+      <span className={`seg-end t-${tone(outcome ?? "running")}`} />
+    </span>
+  );
+}
 
 export function Badge({ value, label }: { value: string; label?: string }) {
   const [tone, icon] = TONES[value] ?? ["neutral", "•"];

@@ -26,6 +26,7 @@ import { useBusy } from "./hooks";
 import { Icon, Mark } from "./icons";
 import { useSession } from "./session";
 import { Empty, Page } from "./ui";
+import { JumpButton, ThemeSwitch } from "./chrome";
 
 const NAV: [string, [to: string, label: string, icon: string][]][] = [
   ["Overview", [["/", "Dashboard", "dashboard"], ["/projects", "Projects", "projects"], ["/applications", "Applications", "applications"], ["/journeys", "Journeys", "journeys"]]],
@@ -80,7 +81,19 @@ export default function App() {
           </button>
         </div>
         <div className="side-body" id="nav-body">
-          <div className="nav-group account">
+          <JumpButton screens={NAV.flatMap(([, links]) => links)} />
+          {NAV.map(([group, links]) => (
+            <div key={group} className="nav-group">
+              <span className="nav-title">{group}</span>
+              {links.map(([to, label, icon]) => (
+                <NavLink key={to} to={to} end={to === "/" || to === "/runs"}>
+                  <Icon name={icon} />
+                  {label}
+                </NavLink>
+              ))}
+            </div>
+          ))}
+          <div className="account">
             <label className="nav-title" htmlFor="workspace-switch">
               Workspace
             </label>
@@ -97,18 +110,8 @@ export default function App() {
                 Sign out
               </button>
             </span>
+            <ThemeSwitch />
           </div>
-          {NAV.map(([group, links]) => (
-            <div key={group} className="nav-group">
-              <span className="nav-title">{group}</span>
-              {links.map(([to, label, icon]) => (
-                <NavLink key={to} to={to} end={to === "/" || to === "/runs"}>
-                  <Icon name={icon} />
-                  {label}
-                </NavLink>
-              ))}
-            </div>
-          ))}
         </div>
       </nav>
       {/* keyed by path so form state never carries over between records, and a crash resets on navigation */}

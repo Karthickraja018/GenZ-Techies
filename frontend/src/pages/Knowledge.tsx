@@ -197,9 +197,9 @@ export function ProjectKnowledge({ projectId }: { projectId: string }) {
         </Load>
       )}
       {tab === "knowledge" && (
-        <div className="grid">
+        <div className={canWrite ? "split" : "stack"}>
           <Card title="Notes and known issues">
-            <div className="row filters">
+            <div className="filters">
               <label>
                 Type{" "}
                 <select value={type} onChange={(e) => setType(e.target.value)}>
@@ -335,7 +335,7 @@ export function KnowledgeItem() {
           const states = i.item_type === "known_issue" ? ISSUE_STATES : ["active", "archived"];
           return (
             <>
-              <div className="grid">
+              <div className={canWrite ? "split" : "stack"}>
                 <Card title="Details" aside={<Badge value={i.status === "verified" ? "done" : "pending"} label={i.status} />}>
                   <p className="prewrap">{i.content || "No details."}</p>
                   <dl className="facts">
@@ -478,7 +478,7 @@ export function KnowledgeItem() {
                   </Card>
                 </div>
               )}
-              <Card title="Change history">
+              <Card title="Change history" className="fill">
                 {i.revisions.length === 0 && <Empty>No changes since it was created.</Empty>}
                 <ul className="list">
                   {i.revisions.map((r, n) => (

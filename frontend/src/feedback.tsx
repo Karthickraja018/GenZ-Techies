@@ -66,7 +66,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error?: 
   render() {
     if (!this.state.error) return this.props.children;
     return (
-      <section className="card crash" role="alert">
+      <section className="card" role="alert" style={{ margin: "var(--pad)" }}>
         <h1>This screen could not be shown</h1>
         <p className="muted">
           Something in the data was not what the screen expected. Your work is saved on the server; reloading usually fixes this.

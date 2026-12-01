@@ -28,11 +28,9 @@ interface Jira {
 export default function Settings() {
   return (
     <Page title="Settings">
-      <div className="grid">
+      <div className="columns">
         <Profile />
         <WorkspaceCard />
-      </div>
-      <div className="grid">
         <JiraCard />
         <ServerStatus />
       </div>

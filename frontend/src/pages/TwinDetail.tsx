@@ -5,6 +5,7 @@ import { useSession } from "../session";
 import { useAction, useApi } from "../hooks";
 import type { Observation, Proposal, Twin, TwinMetricRow, TwinProfile, TwinVersion } from "../types";
 import { Badge, Card, Empty, ErrorNote, Load, Page, percent, Screenshot, Table, Tag, when, words } from "../ui";
+import { LatestRuns } from "./Runs";
 
 const TABS = ["profile", "observations", "metrics", "evolution", "versions"] as const;
 
@@ -72,11 +73,13 @@ export default function TwinDetail() {
           )
         }
       </Load>
+      <LatestRuns title="Latest runs with this twin" only={(r) => r.request.personas.includes(twinId!)} />
     </Page>
   );
 }
 
 function Profile({ profile: p }: { profile: TwinProfile }) {
+  const long = ["Description", "Primary goal", "Secondary goals", "Accessibility needs"];
   const facts: [string, string][] = [
     ["Description", p.description || "-"],
     ["Experience", p.experience_level],
@@ -95,9 +98,9 @@ function Profile({ profile: p }: { profile: TwinProfile }) {
   ];
   return (
     <Card title="Current profile">
-      <dl className="facts">
+      <dl className="facts tiles">
         {facts.map(([k, v]) => (
-          <div key={k} className="contents">
+          <div key={k} className={long.includes(k) ? "long" : undefined}>
             <dt>{k}</dt>
             <dd>{v}</dd>
           </div>
@@ -116,7 +119,7 @@ function Observations({ twinId, focus }: { twinId: string; focus: string | null 
         "Measured" comes directly from recorded browser events. "Inferred" is a pattern a rule derived from them. Only accepted
         observations from LLM runs reach later runs.
       </p>
-      <div className="row filters">
+      <div className="filters">
         <label>
           Status{" "}
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
@@ -138,9 +141,11 @@ function Observations({ twinId, focus }: { twinId: string; focus: string | null 
                   Showing one observation. <Link to={`/twins/${twinId}?tab=observations&obs=`}>Show all</Link>
                 </p>
               )}
-              {shown.map((o) => (
-                <ObservationCard key={o.id} observation={o} open={!!focus} onChange={rows.reload} />
-              ))}
+              <div className="grid">
+                {shown.map((o) => (
+                  <ObservationCard key={o.id} observation={o} open={!!focus} onChange={rows.reload} />
+                ))}
+              </div>
               {all.length > shown.length && !focus && <p className="muted">Showing the 100 newest of {all.length}.</p>}
             </>
           );

@@ -45,7 +45,7 @@ export default function Analytics() {
 
   return (
     <Page title="Analytics and heatmap" intro="Outcomes of simulated sessions. These are not real-user statistics.">
-      <div className="row filters">
+      <div className="filters">
         {filter("project_id", "Project", projects.data?.map((p) => [p.id, p.name]) ?? [])}
         {filter("journey", "Journey", journeys.data?.map((j) => [j.id, j.name]) ?? [])}
         {filter("version", "Version", [["v1", "v1"], ["v2", "v2"]])}
@@ -98,7 +98,7 @@ export default function Analytics() {
                 <Heatmap key={h.journey} map={h} />
               ))}
 
-              <Card title="Finding distribution">
+              <Card title="Finding distribution" className="fill">
                 <div className="grid tight">
                   <Bars title="By priority" values={d.findings.by_band} />
                   <Bars title="By category" values={d.findings.by_category} />

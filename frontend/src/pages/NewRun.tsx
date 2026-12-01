@@ -69,8 +69,8 @@ export default function NewRun() {
         {(s) => (
           <>
             {!s.worker_enabled && <p className="note warn">The server's worker is off, so a queued run waits for another worker to claim it.</p>}
-            <form onSubmit={submit}>
-              <div className="grid">
+            <form onSubmit={submit} className="split fill">
+              <div className="stack">
                 <Card title="What to test">
                   <div className="form">
                     <Field label="Project (optional)" hint="Project runs receive the project's tester notes and known issues before they start.">
@@ -161,32 +161,18 @@ export default function NewRun() {
                     )}
                     <ErrorNote message={check.error} />
                     <ErrorNote message={llm.error} />
-                    {llm.data && !llmReady && (
-                      <p className="note warn">
-                        An AI model chooses each action and writes the findings, and no API key is set.{" "}
-                        <Link to="/ai-providers">Add an API key</Link> to start a run.
-                      </p>
-                    )}
-                    {llmReady && (
-                      <p className="muted small">
-                        AI models ({lanes.map((l) => l.model).join(", ")}) choose each action and write the findings. Up to {decisions}{" "}
-                        decisions; at {rpm} requests a minute that is up to {Math.ceil(decisions / rpm)} minutes, usually fewer.
-                        The run may spend up to {s.token_budget.toLocaleString()} tokens; near the limit it stops sending
-                        screenshots, then stops the participants and keeps the rest for the findings.
-                      </p>
-                    )}
                   </div>
                 </Card>
 
-                <Card title="Who tests it" aside={<Link to="/twins">Manage twins</Link>}>
+                <Card title="Who tests it" className="fill" aside={<Link to="/twins">Manage twins</Link>}>
                   <div className="form">
-                    <fieldset>
+                    <fieldset className="picks">
                       <legend>Participant type</legend>
-                      <label className="check">
+                      <label className="check pick">
                         <input type="radio" name="kind" checked={kind === "twins"} onChange={() => setKind("twins")} />
                         Digital twins (versioned, history is recorded)
                       </label>
-                      <label className="check">
+                      <label className="check pick">
                         <input type="radio" name="kind" checked={kind === "personas"} onChange={() => setKind("personas")} />
                         Preset personas (no history)
                       </label>
@@ -194,6 +180,7 @@ export default function NewRun() {
                     <fieldset>
                       <legend>Participants ({chosen.length} selected, 8 at most)</legend>
                       <ErrorNote message={kind === "twins" ? twins.error : personas.error} />
+                      <div className="picks">
                       {options.map((o) => (
                         <label className="check pick" key={o.id}>
                           <input type="checkbox" checked={chosen.includes(o.id)} onChange={() => toggle(o.id)} />
@@ -203,6 +190,7 @@ export default function NewRun() {
                           </span>
                         </label>
                       ))}
+                      </div>
                     </fieldset>
                     {chosen.length < 3 && <p className="note warn">The demo requirement is at least 3 participants.</p>}
                     {kind === "twins" && (
@@ -214,24 +202,54 @@ export default function NewRun() {
                   </div>
                 </Card>
               </div>
-              <ErrorNote message={error} />
-              <div className="submit-bar">
-                <Busy className="button primary" busy={busy} disabled={!llmReady || !journey || chosen.length < 1 || chosen.length > 8}>
-                  Start run
-                </Busy>
-                <span className="muted small" aria-live="polite">
-                  {busy
-                    ? "Checking the target and queueing the run…"
-                    : llm.data && !llmReady
-                      ? "Add an API key to start."
-                      : !journey
-                        ? "Choose a journey to start."
-                      : chosen.length < 1
-                        ? "Choose at least 1 participant."
-                        : chosen.length > 8
-                          ? "Choose 8 participants or fewer."
-                          : `${chosen.length} participants on ${journey.name}.`}
-                </span>
+              <div>
+                <Card title="This run" className="sticky">
+                  <dl className="facts">
+                    <dt>Target</dt>
+                    <dd>{app ? `${app.name}, ${env?.name ?? ""}` : "Demo shop"}</dd>
+                    <dt>Build</dt>
+                    <dd>{(app ? appVersion : version) || "not set"}</dd>
+                    <dt>Task</dt>
+                    <dd>{journey?.name ?? "none chosen"}</dd>
+                    <dt>Testers</dt>
+                    <dd>{options.filter((o) => chosen.includes(o.id)).map((o) => o.name).join(", ") || "none chosen"}</dd>
+                    <dt>Decisions</dt>
+                    <dd>up to {decisions}</dd>
+                    <dt>Time</dt>
+                    <dd>up to {Math.ceil(decisions / rpm)} min, usually less</dd>
+                    <dt>Token limit</dt>
+                    <dd>{s.token_budget.toLocaleString()}</dd>
+                  </dl>
+                  {llm.data && !llmReady && (
+                    <p className="note warn">
+                      An AI model chooses each action and writes the findings, and no API key is set.{" "}
+                      <Link to="/ai-providers">Add an API key</Link> to start a run.
+                    </p>
+                  )}
+                  {llmReady && (
+                    <p className="muted small">
+                      AI models ({lanes.map((l) => l.model).join(", ")}) choose each action and write the findings. Near the token limit the
+                      run stops sending screenshots, then stops the participants and keeps the rest for the findings.
+                    </p>
+                  )}
+                  <ErrorNote message={error} />
+                  <Busy className="button primary wide" busy={busy} disabled={!llmReady || !journey || chosen.length < 1 || chosen.length > 8}>
+                    Start run
+                  </Busy>
+                  <span className="muted small" aria-live="polite">
+                    {busy
+                      ? "Checking the target and queueing the run…"
+                      : llm.data && !llmReady
+                        ? "Add an API key to start."
+                        : !journey
+                          ? "Choose a journey to start."
+                          : chosen.length < 1
+                            ? "Choose at least 1 participant."
+                            : chosen.length > 8
+                              ? "Choose 8 participants or fewer."
+                              : `${chosen.length} participants on ${journey.name}.`}
+                  </span>
+                </Card>
               </div>
             </form>
           </>

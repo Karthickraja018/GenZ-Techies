@@ -67,6 +67,12 @@ const PATHS: Record<string, ReactNode> = {
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   back: <path d="m14.5 6-6 6 6 6" />,
+  search: (
+    <>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="m16 16 4.5 4.5" />
+    </>
+  ),
   retry: <path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" />,
 };
 
@@ -93,7 +99,7 @@ export function Icon({ name, size = 18 }: { name: keyof typeof PATHS | string; s
 export function Mark({ size = 26 }: { size?: number }) {
   return (
     <svg className="brand-mark" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-      <rect width="32" height="32" rx="8" fill="#4a53d6" />
+      <rect width="32" height="32" rx="8" fill="#a5136a" />
       <circle cx="16" cy="16" r="7" fill="none" stroke="#fff" strokeWidth="3" />
       <circle cx="16" cy="16" r="2" fill="#fff" />
     </svg>
