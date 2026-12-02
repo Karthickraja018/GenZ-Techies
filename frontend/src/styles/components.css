@@ -144,7 +144,7 @@ legend { padding: 0 6px; margin-left: -6px; }
 .card > .table-scroll { margin: 0 calc(-1 * var(--space-4)); border-top: 1px solid var(--border); }
 .card > .table-scroll:last-child { margin-bottom: calc(-1 * var(--space-4)); border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
 .card.entry > .meta:last-child { margin-top: auto; }
-.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; min-width: 0; }
+.panel { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; min-width: 0; }
 
 /* ---------- messages ---------- */
 .note {
@@ -232,7 +232,8 @@ a.stat:hover .stat-label { color: var(--foreground-secondary); }
 td .trace { width: 100%; min-width: 120px; }
 
 /* ---------- tables ---------- */
-.table-scroll { overflow-x: auto; }
+/* positioned, so a visually-hidden header inside it is clipped by it instead of stretching the page */
+.table-scroll { position: relative; overflow-x: auto; }
 .table-scroll:focus-visible { outline-offset: -2px; }
 table { width: 100%; border-collapse: collapse; font-size: var(--text-base); }
 th, td { padding: var(--space-3) var(--space-4); text-align: left; vertical-align: middle; border-bottom: 1px solid var(--border); }

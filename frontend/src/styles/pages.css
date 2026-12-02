@@ -94,8 +94,9 @@
 .figure-title { margin: 0 0 var(--space-2); font-size: var(--text-xs); font-weight: 500; color: var(--muted-foreground); }
 
 /* ---------- replay ---------- */
-.scrub { display: flex; gap: 2px; flex: none; }
-.scrub button { flex: 1; min-width: 4px; height: 20px; padding: 0; background: var(--control-border); border: 0; border-radius: 2px; cursor: pointer; transition: filter var(--duration-hover) var(--ease); }
+/* one 24 px square per step (the smallest target WCAG 2.2 allows), wrapping onto more rows when there are many */
+.scrub { display: flex; flex-wrap: wrap; gap: 4px; flex: none; }
+.scrub button { flex: 0 0 24px; width: 24px; height: 24px; padding: 0; background: var(--control-border); border: 0; border-radius: var(--radius-sm); cursor: pointer; transition: filter var(--duration-hover) var(--ease); }
 .scrub button.friction { background: var(--serious); }
 .scrub button.tool { background: var(--danger); }
 .scrub button:hover { filter: brightness(1.25); }
