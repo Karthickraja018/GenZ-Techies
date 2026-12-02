@@ -17,9 +17,9 @@ export default function Audit() {
         {(rows) => {
           const shown = rows.filter((r) => `${r.actor.name} ${r.action} ${r.resource} ${r.detail}`.toLowerCase().includes(filter.toLowerCase()));
           return shown.length === 0 ? (
-            <Empty>No activity recorded.</Empty>
+            <Empty title="No activity recorded">Actions in this workspace appear here as they happen.</Empty>
           ) : (
-            <div className="panel fill">
+            <div className="panel">
             <Table label="Activity" head={["When", "Who", "Action", "Record", "Detail"]}>
               {shown.map((r) => (
                 <tr key={r.id}>

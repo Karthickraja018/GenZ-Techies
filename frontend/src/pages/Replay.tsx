@@ -2,8 +2,9 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { asset } from "../api";
 import { useApi, useNames } from "../hooks";
+import { Icon } from "../icons";
 import type { FindingsReport, NetworkEvent, PersonaReplay, Run, Step } from "../types";
-import { Badge, Card, Empty, isActive, Load, Page, Screenshot, Table, Tag, words } from "../ui";
+import { Badge, Card, Empty, isActive, Load, Page, Screenshot, Table, Tabs, Tag, words } from "../ui";
 
 /** Our own failures look different from problems the participant met in the application. */
 function problem(s: Step): { tone: "tool" | "friction"; text: string } | undefined {
@@ -47,7 +48,7 @@ function StepNetwork({ runId, persona, step }: { runId: string; persona: string;
   const events = useApi<NetworkEvent[]>(step.network_count ? `/api/runs/${runId}/network-events?persona=${persona}&step=${step.step}` : null);
   const start = step.t_start ?? step.at ?? 0;
   return (
-    <Card title="Timing and network" className="fill">
+    <Card title="Timing and network">
       <dl className="facts">
         <dt>Time</dt>
         <dd>{clock(step.t_start ?? step.at)}</dd>
@@ -182,13 +183,12 @@ export default function Replay() {
             <Empty>{active ? "No steps recorded yet. This page refreshes automatically." : "No steps were recorded."}</Empty>
           ) : (
             <>
-              <div className="tabs" role="group" aria-label="Participant">
-                {people.map((p) => (
-                  <button key={p.persona} aria-pressed={p.persona === person.persona} onClick={() => go(p.persona)}>
-                    {name(p.persona)} <Badge value={p.outcome ?? "running"} />
-                  </button>
-                ))}
-              </div>
+              <Tabs
+                label="Participant"
+                value={person.persona}
+                onChange={(persona) => go(persona)}
+                items={people.map((p) => [p.persona, <>{name(p.persona)} <Badge value={p.outcome ?? "running"} /></>] as const)}
+              />
               {person.reason && <p className="muted">{person.reason}</p>}
               <ParticipantEvidence person={person as PersonaExtra} />
               <div className="scrub" role="group" aria-label="Step overview">
@@ -204,7 +204,7 @@ export default function Replay() {
                   />
                 ))}
               </div>
-              <div className="replay fill">
+              <div className="replay">
                 <div className="timeline-box">
                 <ol className="timeline" aria-label="Timeline" ref={timeline}>
                   {events.map((e, i) => {
@@ -217,12 +217,17 @@ export default function Replay() {
                           className={issue?.tone}
                           onClick={() => go(person.persona, e.step)}
                         >
-                          <span className="num">{e.step}</span>
+                          <span className="step-no num">{e.step}</span>
                           <span>
                             {describe(e)}
-                            {issue && <span className="small block">! {issue.text}</span>}
+                            {issue && (
+                              <span className="issue">
+                                <Icon name={issue.tone === "tool" ? "circle-alert" : "triangle-alert"} size={12} />
+                                {issue.text}
+                              </span>
+                            )}
                             {linked > 0 && (
-                              <span className="small block">
+                              <span className="note-link">
                                 {linked} linked finding{linked > 1 ? "s" : ""}
                               </span>
                             )}

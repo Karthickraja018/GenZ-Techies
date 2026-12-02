@@ -2,12 +2,12 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { useApi, useNames } from "../hooks";
 import type { RunListItem } from "../types";
-import { Badge, Card, Empty, isActive, Load, Page, Stat, Table, Tag, Trace, when, words } from "../ui";
+import { Badge, Card, Empty, isActive, Load, Page, Pagination, Stat, Table, Tag, Trace, usePaging, when, words } from "../ui";
 
 export function RunTable({ runs }: { runs: RunListItem[] }) {
   const name = useNames();
   return (
-    <Table label="Test runs" head={["Run", "Status", "Type", "Participants", "Completed", "Findings", "Open"]}>
+    <Table label="Test runs" head={["Run", "Status", "Type", "Participants", "Completed", "Findings", <span key="a" className="visually-hidden">Open</span>]}>
       {runs.map((r) => (
         <tr key={r.run_id}>
           <td>
@@ -34,14 +34,11 @@ export function RunTable({ runs }: { runs: RunListItem[] }) {
             {r.status === "done" ? `${r.completed} of ${r.request.personas.length}` : "-"}
           </td>
           <td className="num">{r.findings ?? "-"}</td>
-          <td className="nowrap">
-            <Link to={`/runs/${r.run_id}/replay`}>Replay</Link>
-            {r.status === "done" && (
-              <>
-                {" | "}
-                <Link to={`/runs/${r.run_id}/findings`}>Findings</Link>
-              </>
-            )}
+          <td className="actions">
+            <span className="row-actions">
+              <Link to={`/runs/${r.run_id}/replay`}>Replay</Link>
+              {r.status === "done" && <Link to={`/runs/${r.run_id}/findings`}>Findings</Link>}
+            </span>
           </td>
         </tr>
       ))}
@@ -53,13 +50,13 @@ export function RunTable({ runs }: { runs: RunListItem[] }) {
 export function LatestRuns({ title = "Latest runs", only }: { title?: string; only?: (run: RunListItem) => boolean }) {
   const runs = useApi<RunListItem[]>("/api/runs", (r) => !!r?.some((x) => isActive(x.status)));
   return (
-    <Card title={title} className="fill" aside={<Link to="/runs">All runs</Link>}>
+    <Card title={title} aside={<Link to="/runs">All runs</Link>}>
       <Load from={runs} rows={2}>
         {(rows) => {
           const shown = (only ? rows.filter(only) : rows).slice(0, 8);
           return shown.length === 0 ? (
-            <Empty>
-              No runs to show yet. <Link to="/runs/new">Set up a run</Link> and its results appear here.
+            <Empty title="No runs to show yet">
+              <Link to="/runs/new">Set up a run</Link> and its results appear here.
             </Empty>
           ) : (
             <RunTable runs={shown} />
@@ -83,6 +80,7 @@ export default function Runs() {
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
+  const paging = usePaging(shown, 20, `${status}|${search}`);
   return (
     <Page
       title="Runs and reports"
@@ -119,14 +117,15 @@ export default function Runs() {
       <Load from={runs}>
         {(rows) =>
           rows.length === 0 ? (
-            <Empty>
-              No runs yet. <Link to="/runs/new">Set up the first run.</Link>
+            <Empty title="No runs yet">
+              <Link to="/runs/new">Set up the first run.</Link>
             </Empty>
           ) : shown.length === 0 ? (
-            <Empty>No run matches this search and status.</Empty>
+            <Empty title="No run matches">Change the search or the status above.</Empty>
           ) : (
-            <div className="panel fill">
-              <RunTable runs={shown} />
+            <div className="panel">
+              <RunTable runs={paging.items} />
+              <Pagination paging={paging} label="Runs pages" />
             </div>
           )
         }

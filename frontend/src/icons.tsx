@@ -1,7 +1,9 @@
-// Decorative 18 px stroke icons. Every use sits next to a visible text label, so all are aria-hidden.
+// Decorative 16 px stroke icons (24 px grid, 1.75 stroke), drawn in the Lucide style (ISC licence).
+// Every use sits next to a visible text label or inside a control that has an accessible name, so all are aria-hidden.
 import type { ReactNode } from "react";
 
 const PATHS: Record<string, ReactNode> = {
+  /* navigation */
   dashboard: (
     <>
       <rect x="3" y="3" width="7" height="9" rx="1.5" />
@@ -48,8 +50,8 @@ const PATHS: Record<string, ReactNode> = {
   ),
   settings: (
     <>
+      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
       <circle cx="12" cy="12" r="3" />
-      <path d="M12 2.5v3M12 18.5v3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M2.5 12h3M18.5 12h3M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1" />
     </>
   ),
   activity: (
@@ -64,9 +66,15 @@ const PATHS: Record<string, ReactNode> = {
       <path d="M11.2 11.8 20 3m-4.5 4.5 3 3M13 10l2 2" />
     </>
   ),
+
+  /* controls */
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   back: <path d="m14.5 6-6 6 6 6" />,
+  "chevron-right": <path d="m9 18 6-6-6-6" />,
+  "chevron-down": <path d="m6 9 6 6 6-6" />,
+  "chevron-up": <path d="m18 15-6-6-6 6" />,
+  "chevrons-up": <path d="m17 11-5-5-5 5M17 18l-5-5-5 5" />,
   search: (
     <>
       <circle cx="11" cy="11" r="6.5" />
@@ -74,9 +82,75 @@ const PATHS: Record<string, ReactNode> = {
     </>
   ),
   retry: <path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" />,
+  "panel-left": (
+    <>
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path d="M9 3v18" />
+    </>
+  ),
+  more: (
+    <>
+      <circle cx="12" cy="12" r="1" />
+      <circle cx="19" cy="12" r="1" />
+      <circle cx="5" cy="12" r="1" />
+    </>
+  ),
+  plus: <path d="M5 12h14M12 5v14" />,
+  "log-out": <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />,
+  external: <path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />,
+  check: <path d="M20 6 9 17l-5-5" />,
+
+  /* status: each state has its own shape, so none depends on colour */
+  "circle-check": (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="m9 12 2 2 4-4" />
+    </>
+  ),
+  "circle-x": (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="m15 9-6 6M9 9l6 6" />
+    </>
+  ),
+  "circle-alert": (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 8v4M12 16h.01" />
+    </>
+  ),
+  "triangle-alert": (
+    <>
+      <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+      <path d="M12 9v4M12 17h.01" />
+    </>
+  ),
+  "circle-play": (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="m10 8 6 4-6 4z" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 6v6l4 2" />
+    </>
+  ),
+  ban: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="m4.9 4.9 14.2 14.2" />
+    </>
+  ),
+  undo: <path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />,
+  minus: <path d="M5 12h14" />,
+  "arrow-up": <path d="m5 12 7-7 7 7M12 19V5" />,
+  "arrow-down": <path d="M12 5v14m7-7-7 7-7-7" />,
+  dot: <circle cx="12" cy="12" r="3" fill="currentColor" />,
 };
 
-export function Icon({ name, size = 18 }: { name: keyof typeof PATHS | string; size?: number }) {
+export function Icon({ name, size = 16 }: { name: keyof typeof PATHS | string; size?: number }) {
   return (
     <svg
       width={size}
@@ -84,24 +158,24 @@ export function Icon({ name, size = 18 }: { name: keyof typeof PATHS | string; s
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.8"
+      strokeWidth="1.75"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
       focusable="false"
     >
-      {PATHS[name]}
+      {PATHS[name] ?? PATHS.dot}
     </svg>
   );
 }
 
-/** The product mark: a ring (the participant) on a rounded tile, as in the favicon. */
-export function Mark({ size = 26 }: { size?: number }) {
+/** The product mark: a ring (the participant) on a rounded tile. Its colours come from the design tokens (layout.css). */
+export function Mark({ size = 24 }: { size?: number }) {
   return (
     <svg className="brand-mark" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-      <rect width="32" height="32" rx="8" fill="#a5136a" />
-      <circle cx="16" cy="16" r="7" fill="none" stroke="#fff" strokeWidth="3" />
-      <circle cx="16" cy="16" r="2" fill="#fff" />
+      <rect className="tile" width="32" height="32" rx="8" />
+      <circle className="ring" cx="16" cy="16" r="7" strokeWidth="3" />
+      <circle className="dot" cx="16" cy="16" r="2" />
     </svg>
   );
 }

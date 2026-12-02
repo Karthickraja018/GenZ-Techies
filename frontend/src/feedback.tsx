@@ -1,5 +1,6 @@
 // Feedback that is not tied to one form: confirmations after a write, crashes of a screen, lost connection.
 import { Component, useEffect, useState, useSyncExternalStore, type ErrorInfo, type ReactNode } from "react";
+import { Icon } from "./icons";
 
 /* ---------- toasts: short confirmations after a successful write ---------- */
 
@@ -39,10 +40,10 @@ export function Toaster() {
     <div className="toasts" role="status" aria-live="polite">
       {list.map((t) => (
         <div className="toast" key={t.id}>
-          <span aria-hidden="true">✓</span>
+          <Icon name="circle-check" />
           <span>{t.text}</span>
-          <button type="button" aria-label="Dismiss notification" onClick={() => dismiss(t.id)}>
-            ×
+          <button type="button" className="icon-button sm" aria-label="Dismiss notification" onClick={() => dismiss(t.id)}>
+            <Icon name="close" size={14} />
           </button>
         </div>
       ))}
@@ -66,23 +67,25 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error?: 
   render() {
     if (!this.state.error) return this.props.children;
     return (
-      <section className="card" role="alert" style={{ margin: "var(--pad)" }}>
-        <h1>This screen could not be shown</h1>
-        <p className="muted">
-          Something in the data was not what the screen expected. Your work is saved on the server; reloading usually fixes this.
-        </p>
-        <p className="small">
-          <code>{this.state.error.message}</code>
-        </p>
-        <div className="row">
-          <button className="button primary" type="button" onClick={() => window.location.reload()}>
-            Reload the page
-          </button>
-          <a className="button" href="/">
-            Go to the dashboard
-          </a>
-        </div>
-      </section>
+      <div className="page">
+        <section className="card error-state" role="alert">
+          <h1>This screen could not be shown</h1>
+          <p className="muted">
+            Something in the data was not what the screen expected. Your work is saved on the server; reloading usually fixes this.
+          </p>
+          <p className="small">
+            <code>{this.state.error.message}</code>
+          </p>
+          <div className="row">
+            <button className="button primary" type="button" onClick={() => window.location.reload()}>
+              Reload the page
+            </button>
+            <a className="button" href="/">
+              Go to the dashboard
+            </a>
+          </div>
+        </section>
+      </div>
     );
   }
 }

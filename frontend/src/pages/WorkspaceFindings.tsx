@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { useApi, useNames } from "../hooks";
 import type { Band, Project, ReviewStatus } from "../types";
-import { Badge, Empty, Load, Page, Stat, Table, Tag, when } from "../ui";
+import { Badge, Empty, Load, Page, Pagination, Stat, Table, Tag, usePaging, when } from "../ui";
 
 interface Row {
   id: string;
@@ -28,6 +28,7 @@ export default function WorkspaceFindings() {
   const query = new URLSearchParams({ ...(project ? { project_id: project } : {}), ...(status ? { status } : {}), ...(band ? { band } : {}) });
   const rows = useApi<Row[]>(`/api/findings?${query}`);
   const name = useNames();
+  const paging = usePaging(rows.data ?? [], 25, `${project}|${status}|${band}`);
   return (
     <Page title="All findings" intro="Findings from the 25 newest finished runs in this workspace.">
       {rows.data && (
@@ -72,13 +73,13 @@ export default function WorkspaceFindings() {
       <Load from={rows}>
         {(list) =>
           list.length === 0 ? (
-            <Empty>No findings match.</Empty>
+            <Empty title="No findings match">Change the project, review state or priority above.</Empty>
           ) : (
             <>
               <p role="status">{list.length} findings.</p>
-              <div className="panel fill">
+              <div className="panel">
               <Table label="Findings" head={["Finding", "Priority", "Review", "Run", "Known issue"]}>
-                {list.map((f) => (
+                {paging.items.map((f) => (
                   <tr key={`${f.run_id}/${f.id}`}>
                     <td>
                       <Link to={`/runs/${f.run_id}/findings?finding=${f.id}`}>{f.title}</Link>
@@ -102,6 +103,7 @@ export default function WorkspaceFindings() {
                   </tr>
                 ))}
               </Table>
+              <Pagination paging={paging} label="Findings pages" />
               </div>
             </>
           )

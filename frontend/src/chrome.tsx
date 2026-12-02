@@ -1,14 +1,14 @@
-// App-wide controls in the side rail: jump to any screen or record (Ctrl or Cmd + K), and the colour theme.
+// App-wide controls in the side rail: jump to any screen or record (Ctrl or Cmd + K).
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useApi, useNames } from "./hooks";
 import { Icon } from "./icons";
 import type { Application, JourneyDef, Project, RunListItem, Twin } from "./types";
-import { when, words } from "./ui";
+import { Tooltip, when, words } from "./ui";
 
 type Target = { to: string; label: string; kind: string };
 
-export function JumpButton({ screens }: { screens: [to: string, label: string, icon: string][] }) {
+export function JumpButton({ screens, collapsed }: { screens: [to: string, label: string, icon: string][]; collapsed?: boolean }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -22,11 +22,13 @@ export function JumpButton({ screens }: { screens: [to: string, label: string, i
   }, []);
   return (
     <>
-      <button type="button" className="jump" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" onClick={() => setOpen(true)}>
-        <Icon name="search" size={16} />
-        <span>Jump to…</span>
-        <kbd aria-hidden="true">Ctrl K</kbd>
-      </button>
+      <Tooltip label="Jump to…" side="right" disabled={!collapsed}>
+        <button type="button" className="jump" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" onClick={() => setOpen(true)}>
+          <Icon name="search" />
+          <span>Jump to…</span>
+          <kbd aria-hidden="true">Ctrl K</kbd>
+        </button>
+      </Tooltip>
       {open && <Palette screens={screens.map(([to, label]) => ({ to, label, kind: "Screen" }))} onClose={() => setOpen(false)} />}
     </>
   );
@@ -109,46 +111,5 @@ function Palette({ screens, onClose }: { screens: Target[]; onClose: () => void 
         </ul>
       )}
     </dialog>
-  );
-}
-
-const THEMES = [
-  ["", "Auto"],
-  ["light", "Light"],
-  ["dark", "Dark"],
-] as const;
-
-const savedTheme = () => {
-  try {
-    return localStorage.getItem("pp.theme") ?? "";
-  } catch {
-    return "";
-  }
-};
-const applyTheme = (theme: string) => {
-  if (theme) document.documentElement.dataset.theme = theme;
-  else delete document.documentElement.dataset.theme;
-};
-applyTheme(savedTheme()); // before the first paint, so a chosen theme also covers the sign-in screen
-
-export function ThemeSwitch() {
-  const [theme, setTheme] = useState(savedTheme);
-  const choose = (next: string) => {
-    setTheme(next);
-    applyTheme(next);
-    try {
-      localStorage.setItem("pp.theme", next);
-    } catch {
-      /* the choice lasts for this tab */
-    }
-  };
-  return (
-    <div className="themes" role="group" aria-label="Colour theme">
-      {THEMES.map(([value, label]) => (
-        <button key={label} type="button" aria-pressed={theme === value} onClick={() => choose(value)}>
-          {label}
-        </button>
-      ))}
-    </div>
   );
 }

@@ -72,7 +72,7 @@ export default function NewRun() {
         {(s) => (
           <>
             {!s.worker_enabled && <p className="note warn">The server's worker is off, so a queued run waits for another worker to claim it.</p>}
-            <form onSubmit={submit} className="split fill">
+            <form onSubmit={submit} className="split">
               <div className="stack">
                 <Card title="What to test">
                   <div className="form">
@@ -167,7 +167,7 @@ export default function NewRun() {
                   </div>
                 </Card>
 
-                <Card title="Who tests it" className="fill" aside={<Link to="/twins">Manage twins</Link>}>
+                <Card title="Who tests it" aside={<Link to="/twins">Manage twins</Link>}>
                   <div className="form">
                     <fieldset className="picks">
                       <legend>Participant type</legend>
@@ -198,7 +198,7 @@ export default function NewRun() {
                     {chosen.length < 3 && <p className="note warn">The demo requirement is at least 3 participants.</p>}
                     {kind === "twins" && (
                       <label className="check">
-                        <input type="checkbox" checked={useHistory} onChange={(e) => setUseHistory(e.target.checked)} />
+                        <input type="checkbox" role="switch" checked={useHistory} onChange={(e) => setUseHistory(e.target.checked)} />
                         Give twins their accepted history (turn off for a baseline run)
                       </label>
                     )}
@@ -206,7 +206,7 @@ export default function NewRun() {
                 </Card>
               </div>
               <div>
-                <Card title="This run" className="sticky">
+                <Card title="Run summary" className="sticky">
                   <dl className="facts">
                     <dt>Target</dt>
                     <dd>{app ? `${app.name}, ${env?.name ?? ""}` : "Demo shop"}</dd>
@@ -238,10 +238,10 @@ export default function NewRun() {
                     </p>
                   )}
                   <ErrorNote message={error} />
-                  <Busy className="button primary wide" busy={busy} disabled={!llmReady || !journey || chosen.length < 1 || chosen.length > 8}>
+                  <Busy className="button primary wide" busy={busy} disabled={!llmReady || !journey || chosen.length < 1 || chosen.length > 8} aria-describedby="run-hint">
                     Start run
                   </Busy>
-                  <span className="muted small" aria-live="polite">
+                  <span id="run-hint" className="muted small" aria-live="polite">
                     {busy
                       ? "Checking the target and queueing the run…"
                       : llm.data && !llmReady

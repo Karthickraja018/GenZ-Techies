@@ -4,7 +4,7 @@ import { patch, post } from "../api";
 import { useAction, useApi } from "../hooks";
 import { useSession } from "../session";
 import type { KnowledgeEntry } from "../types";
-import { Badge, Busy, Card, Empty, ErrorNote, Field, Load, Page, Table, Tag, when, words } from "../ui";
+import { Badge, Busy, Card, Empty, ErrorNote, Field, Load, Page, Table, Tabs, Tag, when, words } from "../ui";
 
 const TYPES: [KnowledgeEntry["item_type"], string][] = [
   ["tester_note", "Tester note"],
@@ -131,13 +131,17 @@ export function ProjectKnowledge({ projectId }: { projectId: string }) {
 
   return (
     <>
-      <div className="tabs" role="group" aria-label="Project knowledge">
-        {TAB_NAMES.map((t) => (
-          <button key={t} aria-pressed={t === tab} onClick={() => setTab(t)}>
-            {{ summary: "Last 7 days and open work", knowledge: "Notes and known issues", search: "Search", recurring: "Recurring issues" }[t]}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        label="Project knowledge"
+        value={tab}
+        onChange={setTab}
+        items={[
+          ["summary", "Last 7 days and open work"],
+          ["knowledge", "Notes and known issues"],
+          ["search", "Search"],
+          ["recurring", "Recurring issues"],
+        ] as const}
+      />
       {tab === "summary" && (
         <Load from={summary}>
           {(s) => (
@@ -478,7 +482,7 @@ export function KnowledgeItem() {
                   </Card>
                 </div>
               )}
-              <Card title="Change history" className="fill">
+              <Card title="Change history">
                 {i.revisions.length === 0 && <Empty>No changes since it was created.</Empty>}
                 <ul className="list">
                   {i.revisions.map((r, n) => (

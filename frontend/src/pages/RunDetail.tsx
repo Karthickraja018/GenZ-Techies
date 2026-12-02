@@ -90,7 +90,7 @@ export default function RunDetail() {
                   )}
                 </Load>
               )}
-              <div className="split">
+              <div className="split even">
               <Card title="Progress" aside={<Badge value={r.status} />}>
                 <p role="status">
                   {r.status === "queued" && "Waiting for the worker. Runs execute one at a time."}
@@ -166,7 +166,7 @@ export default function RunDetail() {
               )}
               </div>
 
-              <Card title="Participants" className={done ? undefined : "fill"}>
+              <Card title="Participants">
                 <Table label="Participants" head={["Participant", "Route", "Outcome", "Steps", "Duration", "Reason", "Evidence"]}>
                   {r.summary.map((s) => {
                     const snapshot = r.request.twin_snapshots?.[s.persona];
@@ -233,7 +233,7 @@ export default function RunDetail() {
               </Load>
 
               {done && (
-                <div className="grid fill">
+                <div className="grid">
                   <Card title="Report and export">
                     <div className="row">
                       <Busy busy={action.busy && doing === "view"} disabled={action.busy} aria-expanded={!!report} onClick={() => act("view", async () => setReport(report ? undefined : await getText(`/api/runs/${runId}/report`)))}>

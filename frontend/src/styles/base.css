@@ -1,0 +1,93 @@
+/* Reset, typography, links, focus. Nothing here is specific to one screen. */
+* { box-sizing: border-box; }
+html {
+  -webkit-text-size-adjust: 100%;
+  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-width: thin;
+}
+@media (pointer: fine) { html { overscroll-behavior: none; } }
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font: 400 var(--text-base) / 1.5 var(--font-sans);
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+[id] { scroll-margin-top: var(--space-4); }
+::selection { background: var(--primary-subtle); color: var(--foreground); }
+
+/* ---------- type ---------- */
+h1, h2, h3 { font-family: var(--font-sans); font-weight: 600; text-wrap: balance; overflow-wrap: anywhere; margin: 0; }
+h1 { font-size: var(--text-xl); line-height: 1.25; letter-spacing: -0.015em; }
+h2 { font-size: var(--text-md); line-height: 1.4; letter-spacing: -0.005em; }
+h3 { font-size: var(--text-base); line-height: 1.4; margin: var(--space-4) 0 var(--space-2); }
+p { margin: 0 0 var(--space-2); text-wrap: pretty; }
+p:last-child { margin-bottom: 0; }
+strong { font-weight: 600; }
+code, pre, kbd { font-family: var(--font-mono); }
+code {
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+  color: var(--foreground-secondary);
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+}
+.num, td.num, .stat-value { font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--font-mono); font-size: 0.92em; }
+
+.muted { color: var(--muted-foreground); }
+.small { font-size: var(--text-sm); }
+.xsmall { font-size: var(--text-xs); }
+.block { display: block; }
+.nowrap { white-space: nowrap; }
+.grow { flex: 1 1 240px; }
+.prewrap { white-space: pre-wrap; }
+.contents { display: contents; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- links ----------
+ * Links are indigo with no underline: a row of them in a table or list reads as interactive without a rule under
+ * every one. Inside running text colour alone must not mark a link, so there they keep a quiet underline. */
+a {
+  color: var(--primary);
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+  transition: color var(--duration-hover) var(--ease);
+}
+a:hover { color: var(--primary-hover); text-decoration: underline; text-underline-offset: 3px; }
+p a:not(.button), dd a:not(.button), .note a:not(.button), .empty a:not(.button), .hint a, summary a, .muted a:not(.button) {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 3px;
+}
+p a:not(.button):hover, dd a:not(.button):hover, .note a:not(.button):hover, .empty a:not(.button):hover, .hint a:hover, summary a:hover, .muted a:not(.button):hover { text-decoration-color: currentColor; }
+/* names of records are the main thing in a row: neutral until pointed at */
+td:first-child > a, .list li > a, h2 a, .entity { color: var(--foreground); font-weight: 500; }
+td:first-child > a:hover, .list li > a:hover, h2 a:hover, a.entity:hover { color: var(--primary-hover); }
+
+/* ---------- focus: always visible for the keyboard ---------- */
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+a, button, select, summary, label.check { touch-action: manipulation; }
+
+/* ---------- native details as a disclosure ---------- */
+details summary { cursor: pointer; color: var(--primary); font-weight: 500; width: fit-content; border-radius: var(--radius-sm); }
+details summary:hover { color: var(--primary-hover); }
+details[open] > summary { margin-bottom: var(--space-3); }
+details[open] > * + * { margin-top: var(--space-3); }
+
+hr { border: 0; border-top: 1px solid var(--border); margin: var(--space-4) 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

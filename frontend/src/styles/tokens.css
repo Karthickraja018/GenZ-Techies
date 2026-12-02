@@ -1,0 +1,122 @@
+/*
+ * PersonaPilot design tokens: Graphite Indigo.
+ *
+ * Every colour, size and duration in the interface comes from this file. Components and pages never hold a
+ * literal colour: they use these variables, so the whole look changes here and only here.
+ *
+ * The interface is neutral graphite. Indigo (--primary) is reserved for brand and for meaningful interaction:
+ * the primary action, links, the current screen, focus. Status colours carry meaning only, and status is
+ * never shown by colour alone (each one also has an icon and a word).
+ *
+ * Contrast (WCAG 2.2 AA) was measured for every pairing used below:
+ *   - text on every surface is at least 4.5:1;
+ *   - the status colours are used as fills, icons and bars (3:1 or more); where a status colour is the colour
+ *     of small TEXT, the lighter "-fg" variant is used, because #EF4444 itself is only 4.48:1 on --surface;
+ *   - --border-strong (#3D4048) is 1.6:1 against the surfaces, so it outlines buttons and cards (which have a
+ *     text label) but not form fields; fields use --control-border, which is at least 3.4:1.
+ */
+:root {
+  color-scheme: dark;
+
+  /* ---------- typefaces ---------- */
+  --font-sans: "Geist Variable", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+
+  /* ---------- surfaces ---------- */
+  --background: #101113; /* the application */
+  --sidebar: #151618; /* navigation */
+  --surface: #1b1d21; /* cards, panels, tables */
+  --surface-elevated: #22242a; /* dialogs, menus, popovers */
+  --surface-hover: #25272d; /* hover on interactive surfaces */
+  --surface-selected: #282b3b; /* selected navigation item or row */
+  --border: #2b2d33; /* subtle component borders */
+  --border-strong: #3d4048; /* buttons, cards you can act on */
+  --control-border: #71717a; /* form-field outlines: 3.4:1 or more against every surface */
+
+  /* ---------- brand ---------- */
+  --primary: #818cf8;
+  --primary-hover: #a5b4fc;
+  --primary-subtle: #23263d; /* selected background, soft emphasis */
+  --primary-foreground: #18181b; /* text on a primary button */
+  --focus-ring: #818cf8;
+
+  /* ---------- text ---------- */
+  --foreground: #f4f4f5;
+  --foreground-secondary: #d4d4d8;
+  --muted-foreground: #a1a1aa;
+  --disabled: #52525b;
+
+  /* ---------- status: fills, icons, bars ---------- */
+  --success: #22c55e; /* completed, accepted, healthy */
+  --warning: #eab308; /* abandoned, medium */
+  --serious: #f97316; /* blocked, high */
+  --danger: #ef4444; /* error, critical, failed */
+  --info: #3b82f6; /* running, information */
+  --neutral: #71717a; /* queued, pending, low */
+
+  /* ---------- status: the same hues as small text ---------- */
+  --success-fg: #4ade80;
+  --warning-fg: #facc15;
+  --serious-fg: #fb923c;
+  --danger-fg: #f87171;
+  --info-fg: #60a5fa;
+  --neutral-fg: var(--muted-foreground);
+
+  /* ---------- heatmap: share of participants that stopped on a page (light text stays at 4.8:1 or more) ---------- */
+  --heat-1: color-mix(in srgb, var(--danger) 14%, var(--surface));
+  --heat-2: color-mix(in srgb, var(--danger) 28%, var(--surface));
+  --heat-3: color-mix(in srgb, var(--danger) 44%, var(--surface));
+  --heat-4: color-mix(in srgb, var(--danger) 60%, var(--surface));
+  --heat-5: color-mix(in srgb, var(--danger) 74%, var(--surface));
+
+  --scrim: rgb(0 0 0 / 0.6);
+
+  /* ---------- type scale ---------- */
+  --text-xs: 0.75rem; /* 12px: metadata, captions, table headers */
+  --text-sm: 0.8125rem; /* 13px: supporting text */
+  --text-base: 0.875rem; /* 14px: body, card titles */
+  --text-md: 1rem; /* 16px: section titles */
+  --text-xl: 1.5rem; /* 24px: page titles */
+  --text-kpi: 1.75rem; /* 28px: key figures */
+
+  /* ---------- spacing: a 4px grid ---------- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* ---------- shape ---------- */
+  --radius-sm: 4px;
+  --radius-md: 6px; /* buttons, inputs */
+  --radius-lg: 8px; /* cards, panels */
+  --radius-xl: 10px; /* dialogs, menus */
+
+  /* ---------- sizes ---------- */
+  --control-height: 36px;
+  --control-height-sm: 28px;
+  --row-height: 44px;
+  --sidebar-width: 232px;
+  --sidebar-width-collapsed: 64px;
+  --content-padding: var(--space-6);
+  --content-max: 1440px;
+
+  /* ---------- elevation: only things that float above the page cast a shadow ---------- */
+  --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.45), 0 0 0 1px var(--border);
+
+  /* ---------- motion ---------- */
+  --duration-hover: 120ms;
+  --duration-base: 150ms;
+  --duration-overlay: 180ms;
+  --duration-sidebar: 200ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (max-width: 820px) {
+  :root {
+    --content-padding: var(--space-4);
+  }
+}

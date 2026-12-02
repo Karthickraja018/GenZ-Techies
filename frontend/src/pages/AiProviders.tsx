@@ -69,7 +69,7 @@ export default function AiProviders() {
                   document.getElementById("provider")?.scrollIntoView({ block: "start" });
                 }}
               />
-              <div className="providers fill" id="provider">
+              <div className="providers" id="provider">
                 <ProviderList setup={s} current={current.id} select={select} />
                 {/* keyed, so a half-typed key never carries over to another provider */}
                 <ProviderPanel

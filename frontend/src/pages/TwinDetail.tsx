@@ -4,7 +4,7 @@ import { asset, post } from "../api";
 import { useSession } from "../session";
 import { useAction, useApi } from "../hooks";
 import type { Observation, Proposal, Twin, TwinMetricRow, TwinProfile, TwinVersion } from "../types";
-import { Badge, Card, Empty, ErrorNote, Load, Page, percent, Screenshot, Table, Tag, when, words } from "../ui";
+import { Badge, Card, Empty, ErrorNote, Load, Page, percent, Screenshot, Table, Tabs, Tag, when, words } from "../ui";
 import { LatestRuns } from "./Runs";
 
 const TABS = ["profile", "observations", "metrics", "evolution", "versions"] as const;
@@ -47,13 +47,12 @@ export default function TwinDetail() {
         </>
       }
     >
-      <div className="tabs" role="group" aria-label="Twin sections">
-        {TABS.map((t) => (
-          <button key={t} aria-pressed={t === tab} onClick={() => setParams({ tab: t }, { replace: true })}>
-            {t[0].toUpperCase() + t.slice(1)}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        label="Twin sections"
+        value={tab}
+        onChange={(t) => setParams({ tab: t }, { replace: true })}
+        items={TABS.map((t) => [t, t[0].toUpperCase() + t.slice(1)] as const)}
+      />
       <ErrorNote message={archive.error} />
       {twin.data?.active === false && (
         <p className="note warn">Archived: this twin cannot be chosen for new runs. Its history and earlier runs stay readable.</p>
@@ -78,34 +77,79 @@ export default function TwinDetail() {
   );
 }
 
-function Profile({ profile: p }: { profile: TwinProfile }) {
-  const long = ["Description", "Primary goal", "Secondary goals", "Accessibility needs"];
-  const facts: [string, string][] = [
-    ["Description", p.description || "-"],
-    ["Experience", p.experience_level],
-    ["Primary goal", p.goals.primary],
-    ["Secondary goals", p.goals.secondary.join("; ") || "-"],
-    ["Technical literacy", p.abilities.technical_literacy],
-    ["Reading ability", p.abilities.reading_ability],
-    ["Accessibility needs", p.abilities.accessibility_needs.join("; ") || "-"],
-    ["Exploration", p.tendencies.exploration],
-    ["Reading", p.tendencies.reading],
-    ["Error recovery", p.tendencies.error_recovery],
-    ["Patience", `${p.tendencies.patience} of 100`],
-    ["Viewport", `${p.browser.viewport.width} x ${p.browser.viewport.height}, zoom ${Math.round(p.browser.zoom * 100)}%`],
-    ["Keyboard only", p.browser.keyboard_only ? "yes" : "no"],
-    ["Limits", `${p.limits.max_steps} steps, same action ${p.limits.max_same_action} times`],
-  ];
+const label = (text: string) => text[0].toUpperCase() + text.slice(1);
+
+/** The profile in the groups a person editing it thinks in: goals, abilities, tendencies, and how it browses. */
+function ProfileGroups({ profile: p }: { profile: TwinProfile }) {
+  const needs = p.abilities.accessibility_needs;
+  return (
+    <>
+      {p.description && <p className="profile-lead">{p.description}</p>}
+      <div className="profile-grid">
+        <div className="profile-group">
+          <h3>Goals</h3>
+          <dl className="facts">
+            <dt>Experience</dt>
+            <dd>{label(p.experience_level)}</dd>
+            <dt>Primary goal</dt>
+            <dd>{p.goals.primary}</dd>
+            <dt>Secondary goals</dt>
+            <dd>{p.goals.secondary.join("; ") || "-"}</dd>
+          </dl>
+        </div>
+        <div className="profile-group">
+          <h3>Abilities</h3>
+          <dl className="facts">
+            <dt>Technical literacy</dt>
+            <dd>{label(p.abilities.technical_literacy)}</dd>
+            <dt>Reading ability</dt>
+            <dd>{label(p.abilities.reading_ability)}</dd>
+            <dt>Accessibility needs</dt>
+            <dd>{needs.length ? needs.join("; ") : "-"}</dd>
+          </dl>
+        </div>
+        <div className="profile-group">
+          <h3>Tendencies</h3>
+          <dl className="facts">
+            <dt>Exploration</dt>
+            <dd>{label(p.tendencies.exploration)}</dd>
+            <dt>Reading</dt>
+            <dd>{label(p.tendencies.reading)}</dd>
+            <dt>Error recovery</dt>
+            <dd>{label(p.tendencies.error_recovery)}</dd>
+            <dt>Patience</dt>
+            <dd>
+              <span className="gauge" aria-hidden="true">
+                <i style={{ width: `${p.tendencies.patience}%` }} />
+              </span>
+              <span className="num">{p.tendencies.patience} of 100</span>
+            </dd>
+          </dl>
+        </div>
+        <div className="profile-group">
+          <h3>Browser and limits</h3>
+          <dl className="facts">
+            <dt>Viewport</dt>
+            <dd className="num">
+              {p.browser.viewport.width} x {p.browser.viewport.height}, zoom {Math.round(p.browser.zoom * 100)}%
+            </dd>
+            <dt>Keyboard only</dt>
+            <dd>{p.browser.keyboard_only ? "Yes" : "No"}</dd>
+            <dt>Limits</dt>
+            <dd>
+              {p.limits.max_steps} steps, same action {p.limits.max_same_action} times
+            </dd>
+          </dl>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Profile({ profile }: { profile: TwinProfile }) {
   return (
     <Card title="Current profile">
-      <dl className="facts tiles">
-        {facts.map(([k, v]) => (
-          <div key={k} className={long.includes(k) ? "long" : undefined}>
-            <dt>{k}</dt>
-            <dd>{v}</dd>
-          </div>
-        ))}
-      </dl>
+      <ProfileGroups profile={profile} />
     </Card>
   );
 }
@@ -224,7 +268,7 @@ function ObservationCard({ observation: o, open, onChange }: { observation: Obse
           value={reason}
           onChange={(e) => setReason(e.target.value)}
         />
-        <button className="button" disabled={busy} onClick={() => decide("accepted")}>
+        <button className="button primary" disabled={busy} onClick={() => decide("accepted")}>
           Accept
         </button>
         <button className="button" disabled={busy} onClick={() => decide("rejected")}>
@@ -343,7 +387,7 @@ function ProposalCard({ twinId, proposal: p, onChange }: { twinId: string; propo
         <>
           <div className="review">
             <input aria-label="Reason" placeholder="Reason (required)" value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} />
-            <button className="button" disabled={busy || !reason.trim()} onClick={() => decide("approved")}>
+            <button className="button primary" disabled={busy || !reason.trim()} onClick={() => decide("approved")}>
               Approve new version
             </button>
             <button className="button" disabled={busy || !reason.trim()} onClick={() => decide("rejected")}>
@@ -373,7 +417,7 @@ function Versions({ twinId }: { twinId: string }) {
               <p>{v.change_reason}</p>
               <details>
                 <summary>Profile in this version</summary>
-                <Profile profile={v.profile} />
+                <ProfileGroups profile={v.profile} />
               </details>
             </Card>
           ))}

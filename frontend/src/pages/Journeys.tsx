@@ -27,7 +27,7 @@ export function Journeys() {
     >
       <div className="filters">
         <label className="check">
-          <input type="checkbox" checked={inactive} onChange={(e) => setInactive(e.target.checked)} /> Show inactive journeys
+          <input type="checkbox" role="switch" checked={inactive} onChange={(e) => setInactive(e.target.checked)} /> Show inactive journeys
         </label>
         {journeys.data && <p className="muted small count">{journeys.data.length} journeys</p>}
       </div>
@@ -42,7 +42,7 @@ export function Journeys() {
                   {!j.active && <Tag>inactive</Tag>}
                 </p>
                 <p>{j.goal}</p>
-                <p className="muted small">
+                <p className="meta">
                   Starts at {j.start_path || "/"}; success when the URL contains <code>{j.success.url_contains}</code>
                   {j.success.text_contains && <> and the page shows "{j.success.text_contains}"</>}
                   {j.success.js && " and the page condition holds"}.
@@ -108,18 +108,29 @@ export function JourneyDetail() {
             {!j.active && <p className="note warn">Inactive: it cannot be chosen for new runs. Earlier runs keep their copy.</p>}
             <div className="split">
             <Card title="Definition">
+              <ol className="flow" aria-label="What a participant does">
+                <li>
+                  <span className="flow-title">Start</span>
+                  <span>
+                    Participants open <code>{j.start_path || "/"}</code>
+                  </span>
+                </li>
+                <li>
+                  <span className="flow-title">Goal</span>
+                  <span>{j.goal}</span>
+                </li>
+                <li>
+                  <span className="flow-title">Success</span>
+                  <span>
+                    URL contains <code>{j.success.url_contains}</code>
+                    {j.success.text_contains && <>; page text contains "{j.success.text_contains}"</>}
+                    {j.success.selector && <>; element <code>{j.success.selector}</code> exists</>}
+                    {j.success.js && "; built-in page condition"}
+                  </span>
+                </li>
+              </ol>
+              <h3>Configuration</h3>
               <dl className="facts">
-                <dt>Goal</dt>
-                <dd>{j.goal}</dd>
-                <dt>Start path</dt>
-                <dd>{j.start_path || "/"}</dd>
-                <dt>Success</dt>
-                <dd>
-                  URL contains <code>{j.success.url_contains}</code>
-                  {j.success.text_contains && <>; page text contains "{j.success.text_contains}"</>}
-                  {j.success.selector && <>; element <code>{j.success.selector}</code> exists</>}
-                  {j.success.js && "; built-in page condition"}
-                </dd>
                 <dt>Test data</dt>
                 <dd>{Object.keys(j.test_data ?? {}).length ? Object.keys(j.test_data).join(", ") : "none"}</dd>
                 <dt>Step limit</dt>
@@ -190,7 +201,7 @@ export function JourneyEditor() {
           {(list) =>
             list.length === 0 ? (
               <Empty>
-                Register an application first: custom journeys run against your own environments. <Link to="/applications">Applications</Link>
+                Register an application first: custom journeys run against your own environments. <Link to="/applications/new">Register an application</Link>
               </Empty>
             ) : (
               <JourneyForm apps={list} initialApp={params.get("application") ?? list[0].id} />
@@ -239,8 +250,8 @@ function JourneyForm({ apps, journey, initialApp }: { apps: Application[]; journ
     });
   };
   return (
-    <form onSubmit={save} className="stack fill">
-      <div className="grid fill">
+    <form onSubmit={save} className="stack">
+      <div className="grid">
         <Card title="What and where">
           <div className="form">
             <Field label="Name">

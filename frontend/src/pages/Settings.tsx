@@ -123,7 +123,7 @@ function WorkspaceCard() {
               </form>
             )}
             <h3>Members</h3>
-            <Table label="Members" head={["Name", "Email", "Role", ""]}>
+            <Table label="Members" head={["Name", "Email", "Role", <span key="a" className="visually-hidden">Actions</span>]}>
               {w.members.map((m) => (
                 <tr key={m.user_id}>
                   <td>{m.name}</td>

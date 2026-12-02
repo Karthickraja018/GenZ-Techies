@@ -4,7 +4,7 @@ import { patch, post } from "../api";
 import { useAction, useApi } from "../hooks";
 import { useSession } from "../session";
 import type { Project, RunListItem } from "../types";
-import { Busy, Card, Empty, ErrorNote, Field, isActive, Load, Page, Stat, Table, Tag, when } from "../ui";
+import { ActionMenu, Busy, Card, Empty, ErrorNote, Field, isActive, Load, Page, Stat, Table, Tag, when } from "../ui";
 import { ProjectKnowledge } from "./Knowledge";
 import { LatestRuns, RunTable } from "./Runs";
 
@@ -43,9 +43,18 @@ export function Projects() {
   const { canWrite } = useSession();
   const [archived, setArchived] = useState(false);
   const projects = useApi<Project[]>(`/api/projects?include_archived=${archived}`);
-  const navigate = useNavigate();
   return (
-    <Page title="Projects" intro="Group test runs by client work.">
+    <Page
+      title="Projects"
+      intro="Group test runs by client work."
+      actions={
+        canWrite && (
+          <Link className="button primary" to="/projects/new">
+            Create project
+          </Link>
+        )
+      }
+    >
       {projects.data && (
         <div className="stats">
           <Stat label="Projects shown" value={projects.data.length} />
@@ -53,48 +62,75 @@ export function Projects() {
           <Stat label="Most recent run" value={when(Math.max(0, ...projects.data.map((p) => p.last_run_at ?? 0)))} />
         </div>
       )}
-      <div className={canWrite ? "split" : "stack"}>
-        <Card
-          className="fill"
-          title="Your projects"
-          aside={
-            <label className="check">
-              <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} /> Show archived
-            </label>
+      <Card
+        title="Your projects"
+        aside={
+          <label className="check">
+            <input type="checkbox" role="switch" checked={archived} onChange={(e) => setArchived(e.target.checked)} /> Show archived
+          </label>
+        }
+      >
+        <Load from={projects}>
+          {(rows) =>
+            rows.length === 0 ? (
+              <Empty title="No projects yet">
+                Name one to start collecting its runs, notes and known issues.
+                {canWrite && (
+                  <>
+                    {" "}
+                    <Link to="/projects/new">Create a project</Link>
+                  </>
+                )}
+              </Empty>
+            ) : (
+              <Table label="Projects" head={["Project", "Client", "Runs", "Last run", <span key="a" className="visually-hidden">Actions</span>]}>
+                {rows.map((p) => (
+                  <tr key={p.id}>
+                    <td>
+                      <Link to={`/projects/${p.id}`}>{p.name}</Link> {p.archived && <Tag>archived</Tag>}
+                    </td>
+                    <td>{p.client_label || "-"}</td>
+                    <td className="num">{p.run_count}</td>
+                    <td className="muted">{when(p.last_run_at)}</td>
+                    <td className="actions">
+                      <ActionMenu
+                        label={`Actions for ${p.name}`}
+                        items={[
+                          { label: "Open project", to: `/projects/${p.id}` },
+                          ...(canWrite && !p.archived ? [{ label: "Start test run", to: `/runs/new?project=${p.id}` }] : []),
+                          { label: "Analytics", to: `/analytics?project_id=${p.id}` },
+                          { label: "Dashboard for this project", to: `/?project=${p.id}` },
+                        ]}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )
           }
-        >
-          <Load from={projects}>
-            {(rows) =>
-              rows.length === 0 ? (
-                <Empty>No projects yet. Name one to start collecting its runs, notes and known issues.</Empty>
-              ) : (
-                <Table label="Projects" head={["Project", "Client", "Runs", "Last run"]}>
-                  {rows.map((p) => (
-                    <tr key={p.id}>
-                      <td>
-                        <Link to={`/projects/${p.id}`}>{p.name}</Link> {p.archived && <Tag>archived</Tag>}
-                      </td>
-                      <td>{p.client_label || "-"}</td>
-                      <td className="num">{p.run_count}</td>
-                      <td>{when(p.last_run_at)}</td>
-                    </tr>
-                  ))}
-                </Table>
-              )
-            }
-          </Load>
-        </Card>
-        {canWrite && (
-          <Card title="Create project">
-            <ProjectForm
-              initial={{ name: "", description: "", client_label: "" }}
-              submit="Create project"
-              onSave={async (d) => navigate(`/projects/${(await post<Project>("/api/projects", d)).id}`)}
-            />
-          </Card>
-        )}
-      </div>
+        </Load>
+      </Card>
       <LatestRuns />
+    </Page>
+  );
+}
+
+export function NewProject() {
+  const { canWrite } = useSession();
+  const navigate = useNavigate();
+  return (
+    <Page title="Create project" back={{ to: "/projects", label: "Projects" }} intro="A project groups the runs, notes and known issues for one client or product.">
+      {canWrite ? (
+        <Card title="Project details">
+          <ProjectForm
+            initial={{ name: "", description: "", client_label: "" }}
+            submit="Create project"
+            onSave={async (d) => navigate(`/projects/${(await post<Project>("/api/projects", d)).id}`)}
+          />
+        </Card>
+      ) : (
+        <Empty title="Read-only access">Viewers cannot create projects. Ask a workspace owner for the member role.</Empty>
+      )}
     </Page>
   );
 }
@@ -142,10 +178,10 @@ export function ProjectDetail() {
             <ProjectKnowledge projectId={p.id} />
             <Card title="Run history">
               <Load from={runs}>
-                {(rows) => (rows.length === 0 ? <Empty>No runs in this project yet.</Empty> : <RunTable runs={rows} />)}
+                {(rows) => (rows.length === 0 ? <Empty title="No runs in this project yet">Start a test run to see its results here.</Empty> : <RunTable runs={rows} />)}
               </Load>
             </Card>
-            <div className="stack fill">
+            <div className="stack">
               <Card title="Details">
                 <ProjectForm
                   key={p.updated_at}
@@ -167,7 +203,7 @@ export function ProjectDetail() {
                   </p>
                 )}
               </Card>
-              <Card title={p.archived ? "Restore" : "Archive"} className="fill">
+              <Card title={p.archived ? "Restore" : "Archive"}>
                 <p>
                   {p.archived
                     ? "Return this project to the active list."

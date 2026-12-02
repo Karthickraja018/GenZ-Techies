@@ -1,9 +1,47 @@
+import type { ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useApi, useNames } from "../hooks";
 import type { BriefFinding, CompareSide, Comparison, RunListItem } from "../types";
-import { Badge, Card, Empty, Load, Page, percent, Table, when, words } from "../ui";
+import { Icon } from "../icons";
+import type { Outcome } from "../types";
+import { Badge, Card, Empty, Load, Page, percent, Stat, Table, when, words } from "../ui";
 
 const METRICS = ["interaction_count", "retry_frequency", "repeated_action_ratio", "exploration_ratio", "recovery_rate", "task_efficiency"];
+
+/**
+ * Which way is better, where docs/BEHAVIOURAL_INTELLIGENCE.md defines it: fewer retries and repeats, more recovery and
+ * efficiency. A raw action count and the exploration ratio have no better direction, so they are shown without a verdict.
+ */
+const BETTER: Record<string, "lower" | "higher"> = {
+  retry_frequency: "lower",
+  repeated_action_ratio: "lower",
+  recovery_rate: "higher",
+  task_efficiency: "higher",
+};
+
+type Verdict = "improved" | "regressed" | "unchanged" | "changed";
+
+/** Completing the journey is the only outcome change with a clear direction; an error is the tool's, so it is not compared. */
+function outcomeVerdict(a: Outcome, b: Outcome): Verdict | undefined {
+  if (a === "error" || b === "error") return undefined;
+  if (a === b) return "unchanged";
+  if (b === "completed") return "improved";
+  if (a === "completed") return "regressed";
+  return "changed";
+}
+
+const VERDICT_TONE: Record<Verdict, string> = { improved: "success", regressed: "danger", unchanged: "neutral", changed: "neutral" };
+const VERDICT_ICON: Record<Verdict, string> = { improved: "circle-check", regressed: "triangle-alert", unchanged: "minus", changed: "minus" };
+
+function Verdict({ verdict, children }: { verdict: Verdict; children?: ReactNode }) {
+  return (
+    <span className={`delta t-${VERDICT_TONE[verdict]}`}>
+      <Icon name={VERDICT_ICON[verdict]} size={14} />
+      {children}
+      <span>{verdict}</span>
+    </span>
+  );
+}
 
 export default function Compare() {
   const [params, setParams] = useSearchParams();
@@ -67,6 +105,17 @@ export default function Compare() {
               </div>
             )}
             <p className="muted">{c.note}</p>
+            <div className="compare-runs">
+              <div className="compare-side">
+                <span className="label">Run A (before)</span>
+                <Link to={`/runs/${c.run_a}`}>{runLabel(runs.data, c.run_a)}</Link>
+              </div>
+              <div className="compare-side">
+                <span className="label">Run B (after)</span>
+                <Link to={`/runs/${c.run_b}`}>{runLabel(runs.data, c.run_b)}</Link>
+              </div>
+            </div>
+            <Summary c={c} />
             <Card title="Participants" aside={<span className="small"><Link to={`/runs/${c.run_a}`}>Run A</Link> | <Link to={`/runs/${c.run_b}`}>Run B</Link></span>}>
               {c.twins.length === 0 && <Empty>The runs share no participants.</Empty>}
               <div className="grid wide">
@@ -82,7 +131,10 @@ export default function Compare() {
                       <td>
                         <Badge value={t.b.outcome} />
                       </td>
-                      <td />
+                      <td>{(() => {
+                        const v = outcomeVerdict(t.a.outcome, t.b.outcome);
+                        return v ? <Verdict verdict={v} /> : <span className="muted small">not compared: tool error</span>;
+                      })()}</td>
                     </tr>
                     {t.a.metrics || t.b.metrics ? (
                       METRICS.map((m) => (
@@ -108,7 +160,7 @@ export default function Compare() {
             {c.findings ? (
               <>
                 <p>{c.findings.in_both} findings appear in both runs.</p>
-                <div className="grid fill">
+                <div className="grid">
                   <FindingList title="Only in A (not seen in B)" items={c.findings.only_in_a} />
                   <FindingList title="Only in B (new in B)" items={c.findings.only_in_b} />
                 </div>
@@ -135,7 +187,37 @@ function value(side: CompareSide, metric: string) {
 function change(delta: number | null | undefined, metric: string) {
   if (delta === null || delta === undefined) return "n/a";
   const shown = metric === "interaction_count" ? delta : `${Math.round(delta * 100)} pts`;
-  return delta > 0 ? `+${shown}` : shown;
+  const text = delta > 0 ? `+${shown}` : String(shown);
+  const better = BETTER[metric];
+  if (!better || delta === 0) return <span className="delta">{text}{delta === 0 && better ? " unchanged" : ""}</span>;
+  const verdict: Verdict = (delta > 0) === (better === "higher") ? "improved" : "regressed";
+  return <Verdict verdict={verdict}>{text}</Verdict>;
+}
+
+/** What changed between the two runs, counted from the comparison itself. */
+function Summary({ c }: { c: Comparison }) {
+  const verdicts = c.twins.map((t) => outcomeVerdict(t.a.outcome, t.b.outcome));
+  const count = (v: Verdict) => verdicts.filter((x) => x === v).length;
+  return (
+    <div className="stats">
+      <Stat label="Outcomes improved" value={count("improved")} hint="Completed in B, not in A" />
+      <Stat label="Outcomes regressed" value={count("regressed")} hint="Completed in A, not in B" />
+      <Stat label="Outcomes unchanged" value={count("unchanged")} hint={`of ${c.twins.length} participants`} />
+      {c.findings && (
+        <>
+          <Stat label="Findings only in A" value={c.findings.only_in_a.length} hint="Not seen in B" />
+          <Stat label="Findings only in B" value={c.findings.only_in_b.length} hint="New in B" />
+          <Stat label="Findings in both" value={c.findings.in_both} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** A run as the person picked it in the list above, so the header and the choice read the same. */
+function runLabel(runs: RunListItem[] | undefined, id: string) {
+  const run = runs?.find((r) => r.run_id === id);
+  return run ? `${run.request.journey_snapshot?.name ?? run.request.journey} ${run.request.version}, ${when(run.created_at)}` : id;
 }
 
 function FindingList({ title, items }: { title: string; items: BriefFinding[] }) {

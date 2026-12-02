@@ -4,7 +4,7 @@ import { patch, post } from "../api";
 import { useAction, useApi } from "../hooks";
 import { useSession } from "../session";
 import type { Application, JourneyDef, Preflight, Project } from "../types";
-import { Badge, Busy, Card, Empty, ErrorNote, Field, Load, Page, Table, Tag, when } from "../ui";
+import { ActionMenu, Badge, Busy, Card, Empty, ErrorNote, Field, Load, Page, Table, Tag, when } from "../ui";
 import { LatestRuns } from "./Runs";
 
 type EnvDraft = { name: string; base_url: string; allowed_hosts: string[] };
@@ -57,6 +57,64 @@ function EnvironmentsEditor({ value, onChange }: { value: EnvDraft[]; onChange: 
 export function Applications() {
   const { canWrite } = useSession();
   const apps = useApi<Application[]>("/api/applications?include_archived=true");
+  return (
+    <Page
+      title="Applications"
+      intro="Web applications to test, with their environments. The built-in demo shop is always available."
+      actions={
+        canWrite && (
+          <Link className="button primary" to="/applications/new">
+            Register application
+          </Link>
+        )
+      }
+    >
+      <Card title="Registered applications">
+        <Load from={apps}>
+          {(rows) =>
+            rows.length === 0 ? (
+              <Empty title="No applications yet">
+                Runs can still use the built-in demo shop.
+                {canWrite && (
+                  <>
+                    {" "}
+                    <Link to="/applications/new">Register an application</Link>
+                  </>
+                )}
+              </Empty>
+            ) : (
+              <Table label="Applications" head={["Application", "Environments", "Created", <span key="a" className="visually-hidden">Actions</span>]}>
+                {rows.map((a) => (
+                  <tr key={a.id}>
+                    <td>
+                      <Link to={`/applications/${a.id}`}>{a.name}</Link> {a.archived && <Tag>archived</Tag>}
+                    </td>
+                    <td>{a.environments.map((e) => e.name).join(", ")}</td>
+                    <td className="muted">{when(a.created_at)}</td>
+                    <td className="actions">
+                      <ActionMenu
+                        label={`Actions for ${a.name}`}
+                        items={[
+                          { label: "Open application", to: `/applications/${a.id}` },
+                          ...(canWrite ? [{ label: "Add a journey", to: `/journeys/new?application=${a.id}` }] : []),
+                          ...(canWrite && !a.archived ? [{ label: "Start test run", to: `/runs/new?application=${a.id}` }] : []),
+                        ]}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )
+          }
+        </Load>
+      </Card>
+      <LatestRuns />
+    </Page>
+  );
+}
+
+export function NewApplication() {
+  const { canWrite } = useSession();
   const projects = useApi<Project[]>("/api/projects");
   const [name, setName] = useState("");
   const [project, setProject] = useState("");
@@ -71,55 +129,37 @@ export function Applications() {
     });
   };
   return (
-    <Page title="Applications" intro="Web applications to test, with their environments. The built-in demo shop is always available.">
-      <div className={canWrite ? "split" : "stack"}>
-        <Card title="Registered applications" className="fill">
-          <Load from={apps}>
-            {(rows) =>
-              rows.length === 0 ? (
-                <Empty>No applications yet. Runs can still use the built-in demo shop.</Empty>
-              ) : (
-                <Table label="Applications" head={["Application", "Environments", "Created"]}>
-                  {rows.map((a) => (
-                    <tr key={a.id}>
-                      <td>
-                        <Link to={`/applications/${a.id}`}>{a.name}</Link> {a.archived && <Tag>archived</Tag>}
-                      </td>
-                      <td>{a.environments.map((e) => e.name).join(", ")}</td>
-                      <td>{when(a.created_at)}</td>
-                    </tr>
-                  ))}
-                </Table>
-              )
-            }
-          </Load>
+    <Page
+      title="Register application"
+      back={{ to: "/applications", label: "Applications" }}
+      intro="Add a web application and the environments it can be tested in."
+    >
+      {canWrite ? (
+        <Card title="Application details">
+          <form className="form" onSubmit={create}>
+            <Field label="Name">
+              <input required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+            </Field>
+            <Field label="Project (optional)">
+              <select value={project} onChange={(e) => setProject(e.target.value)}>
+                <option value="">None</option>
+                {projects.data?.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <EnvironmentsEditor value={envs} onChange={setEnvs} />
+            <ErrorNote message={error} />
+            <Busy className="button primary" busy={busy}>
+              Register application
+            </Busy>
+          </form>
         </Card>
-        {canWrite && (
-          <Card title="Register an application">
-            <form className="form" onSubmit={create}>
-              <Field label="Name">
-                <input required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
-              </Field>
-              <Field label="Project (optional)">
-                <select value={project} onChange={(e) => setProject(e.target.value)}>
-                  <option value="">None</option>
-                  {projects.data?.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <EnvironmentsEditor value={envs} onChange={setEnvs} />
-              <ErrorNote message={error} />
-              <Busy className="button primary" busy={busy}>
-                Register application
-              </Busy>
-            </form>
-          </Card>
-        )}
-      </div>
-      <LatestRuns />
+      ) : (
+        <Empty title="Read-only access">Viewers cannot register applications. Ask a workspace owner for the member role.</Empty>
+      )}
     </Page>
   );
 }
@@ -234,7 +274,7 @@ export function ApplicationDetail() {
               <Load from={journeys}>
                 {(rows) =>
                   rows.length === 0 ? (
-                    <Empty>No journeys yet. Add one to describe what participants should achieve.</Empty>
+                    <Empty title="No journeys yet">Add one to describe what participants should achieve.</Empty>
                   ) : (
                     <ul className="list">
                       {rows.map((j) => (

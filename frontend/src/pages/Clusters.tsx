@@ -58,7 +58,7 @@ export default function Clusters() {
             <p className="muted small">
               {a.clusters.length} groups from {a.source_findings} findings. Built {when(a.completed_at)} with {a.aggregation_version}, {a.llm_call_count} LLM call(s).
             </p>
-            {a.clusters.length === 0 && <Empty>No findings, so nothing to group.</Empty>}
+            {a.clusters.length === 0 && <Empty title="Nothing to group">This run has no findings.</Empty>}
             <div className="grid">
               {a.clusters.map((c) => (
                 <ClusterCard key={c.id} runId={runId!} cluster={c} onChange={data.reload} />
@@ -177,7 +177,7 @@ function ClusterCard({ runId, cluster: c, onChange }: { runId: string; cluster: 
         <div className="review">
           <input aria-label={`Comment on group ${c.title}`} placeholder="Comment (required to reject)" maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} />
           <input aria-label={`New title for group ${c.title}`} placeholder="Rename (optional)" maxLength={160} value={title} onChange={(e) => setTitle(e.target.value)} />
-          <button className="button" disabled={busy} onClick={() => decide("accepted")}>
+          <button className="button primary" disabled={busy} onClick={() => decide("accepted")}>
             Accept
           </button>
           <button className="button" disabled={busy} onClick={() => decide("rejected")}>

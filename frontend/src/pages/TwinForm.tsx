@@ -70,8 +70,8 @@ function TwinForm({ initial, submit, askReason, onSave }: {
   };
 
   return (
-    <form onSubmit={save} className="stack fill">
-      <div className="grid fill">
+    <form onSubmit={save} className="stack">
+      <div className="grid">
         <Card title="Identity and goals">
           <div className="form">
             <Field label="Name">
@@ -211,7 +211,7 @@ export function NewTwin() {
               Draft written by {draft.model}. It is a starting point, not a validated profile: check every field before saving.
             </p>
           )}
-          <div key={draft?.n ?? 0} className="stack fill">{form(draft ? { ...BLANK, ...draft.profile } : BLANK)}</div>
+          <div key={draft?.n ?? 0} className="stack">{form(draft ? { ...BLANK, ...draft.profile } : BLANK)}</div>
         </>
       )}
     </Page>

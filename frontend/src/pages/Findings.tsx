@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { asset, patch, post } from "../api";
 import { useAction, useApi, useNames } from "../hooks";
+import { Icon } from "../icons";
 import { useSession } from "../session";
 import type { Finding, FindingsReport, KnowledgeEntry, Run, ReviewStatus } from "../types";
-import { Badge, Busy, Card, Empty, ErrorNote, Load, Meter, Page, Screenshot, Tag, when } from "../ui";
+import { Badge, Busy, Card, Empty, ErrorNote, iconOf, Load, Meter, Page, Screenshot, Tag, toneOf, when } from "../ui";
 
 const FILTERS = [
   ["band", "Priority"],
@@ -120,34 +121,79 @@ export default function Findings() {
                 </details>
               )}
               {shown.length > 0 && (
-                <div className={shown.length > 1 ? "triage fill" : "stack fill"}>
-                  {shown.length > 1 && (
-                    <ul className="triage-index" aria-label="Findings by priority">
-                      {shown.map((f) => (
-                        <li key={f.id}>
-                          <button type="button" onClick={() => jump(f.id)}>
-                            <Badge value={f.priority_band} label={`${f.priority_band} ${f.priority}`} />
-                            <span>
-                              {f.id} {f.title}
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  <div className="stack">
-                    {shown.map((f) => (
-                      <FindingCard key={f.id} runId={runId!} projectId={run.data?.request.project_id ?? null} finding={f as Extended}
-                        open={!!target} onChange={report.reload} />
-                    ))}
-                  </div>
-                </div>
+                <Triage runId={runId!} projectId={run.data?.request.project_id ?? null} shown={shown as Extended[]} open={!!target} onChange={report.reload} />
               )}
             </>
           );
         }}
       </Load>
     </Page>
+  );
+}
+
+/** The finding nearest the top of the screen, so the index can show where the reader is. */
+function useCurrent(ids: string[]) {
+  const [current, setCurrent] = useState<string>();
+  const key = ids.join(",");
+  useEffect(() => {
+    const list = key ? key.split(",") : [];
+    if (list.length < 2 || typeof IntersectionObserver === "undefined") return;
+    const visible = new Map<string, boolean>();
+    const watcher = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((e) => visible.set(e.target.id, e.isIntersecting));
+        const first = list.find((id) => visible.get(`finding-${id}`));
+        if (first) setCurrent(first);
+      },
+      { rootMargin: "0px 0px -60% 0px" },
+    );
+    list.forEach((id) => {
+      const card = document.getElementById(`finding-${id}`);
+      if (card) watcher.observe(card);
+    });
+    return () => watcher.disconnect();
+  }, [key]);
+  return current;
+}
+
+/** An index of the findings beside the findings themselves, so a long list can be scanned and a decision made in place. */
+function Triage({ runId, projectId, shown, open, onChange }: {
+  runId: string;
+  projectId: string | null;
+  shown: Extended[];
+  open: boolean;
+  onChange: () => void;
+}) {
+  const ids = useMemo(() => shown.map((f) => f.id), [shown]);
+  const current = useCurrent(ids);
+  return (
+    <div className={shown.length > 1 ? "triage" : "stack"}>
+      {shown.length > 1 && (
+        <ul className="triage-index" aria-label="Findings by priority">
+          {shown.map((f) => (
+            <li key={f.id}>
+              <button type="button" aria-current={f.id === current || undefined} onClick={() => jump(f.id)}>
+                <span className="index-meta">
+                  <Badge value={f.priority_band} label={`${f.priority_band} ${f.priority}`} />
+                  {/* the review state is shown by its icon here and in words on the finding itself */}
+                  <span className={`index-status t-${toneOf(f.review_status)}`} title={`Review: ${f.review_status}`}>
+                    <Icon name={iconOf(f.review_status)} size={14} />
+                  </span>
+                </span>
+                <span className="index-title">
+                  <span className="muted mono">{f.id}</span> {f.title}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="stack">
+        {shown.map((f) => (
+          <FindingCard key={f.id} runId={runId} projectId={projectId} finding={f} open={open} onChange={onChange} />
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -253,7 +299,7 @@ function FindingCard({ runId, projectId, finding: f, open, onChange }: {
       className={`band-${f.priority_band}`}
       title={
         <>
-          <span className="muted">{f.id}</span> {f.title}
+          <span className="muted mono">{f.id}</span> {f.title}
         </>
       }
       aside={
@@ -288,9 +334,10 @@ function FindingCard({ runId, projectId, finding: f, open, onChange }: {
       <div className="finding">
       <div>
       <p>{f.explanation}</p>
-      <p>
-        <strong>Suggested fix:</strong> {f.suggested_fix}
-      </p>
+      <div className="remedy">
+        <span className="remedy-label">Recommended remediation</span>
+        <p>{f.suggested_fix}</p>
+      </div>
       <p className="row">
         <Tag>{f.category}</Tag>
         <Tag>AI judgement: verify it in the replay</Tag>
@@ -372,7 +419,7 @@ function FindingCard({ runId, projectId, finding: f, open, onChange }: {
           value={comment}
           onChange={(e) => setComment(e.target.value)}
         />
-        <Busy busy={busy && pressed === "accepted"} disabled={busy} onClick={() => decide("accepted")}>
+        <Busy className="button primary" busy={busy && pressed === "accepted"} disabled={busy} onClick={() => decide("accepted")}>
           Accept
         </Busy>
         <Busy busy={busy && pressed === "rejected"} disabled={busy} onClick={() => decide("rejected")}>

@@ -11,18 +11,18 @@ function Traces() {
     <svg className="traces" viewBox="0 0 480 200" aria-hidden="true" focusable="false">
       {[40, 100, 160].map((x, i) => (
         <g key={x}>
-          <line x1={x + 60} y1="20" x2={x + 60} y2="180" stroke="rgba(255,255,255,0.08)" strokeWidth="1" />
-          <text x={x + 60} y="196" fill="#8f93b0" fontSize="11" textAnchor="middle">
+          <line className="grid-line" x1={x + 60} y1="20" x2={x + 60} y2="180" />
+          <text className="axis" x={x + 60} y="196" textAnchor="middle">
             step {i + 1}
           </text>
         </g>
       ))}
-      <path className="path" d="M20 50 C 70 50, 90 40, 100 44 S 150 70, 160 66 S 210 36, 220 40 S 300 52, 330 50 S 400 46, 440 48" fill="none" stroke="#a4abff" strokeWidth="3" strokeLinecap="round" />
-      <path className="path" d="M20 100 C 70 104, 90 120, 100 116 S 150 96, 160 104 S 200 132, 220 126 S 300 100, 330 104 S 400 110, 440 106" fill="none" stroke="#6fd3a8" strokeWidth="3" strokeLinecap="round" />
-      <path className="path" d="M20 150 C 60 150, 90 140, 100 146 S 145 166, 160 158" fill="none" stroke="#ffb27a" strokeWidth="3" strokeLinecap="round" />
-      <circle cx="440" cy="48" r="6" fill="#a4abff" />
-      <circle cx="440" cy="106" r="6" fill="#6fd3a8" />
-      <g stroke="#ffb27a" strokeWidth="3" strokeLinecap="round">
+      <path className="path p1" d="M20 50 C 70 50, 90 40, 100 44 S 150 70, 160 66 S 210 36, 220 40 S 300 52, 330 50 S 400 46, 440 48" />
+      <path className="path p2" d="M20 100 C 70 104, 90 120, 100 116 S 150 96, 160 104 S 200 132, 220 126 S 300 100, 330 104 S 400 110, 440 106" />
+      <path className="path p3" d="M20 150 C 60 150, 90 140, 100 146 S 145 166, 160 158" />
+      <circle className="end1" cx="440" cy="48" r="6" />
+      <circle className="end2" cx="440" cy="106" r="6" />
+      <g className="cross">
         <line x1="154" y1="152" x2="166" y2="164" />
         <line x1="166" y1="152" x2="154" y2="164" />
       </g>
@@ -60,7 +60,7 @@ export default function Auth() {
     <main id="main" className="auth">
       <section className="auth-intro" aria-label="About PersonaPilot">
         <span className="brand">
-          <Mark size={30} />
+          <Mark size={28} />
           PersonaPilot
         </span>
         <p className="auth-headline">See where each kind of user gets stuck, before release.</p>
@@ -71,13 +71,13 @@ export default function Auth() {
         <Traces />
         <ul className="traces-key">
           <li>
-            <i style={{ background: "#a4abff" }} /> First-time visitor: completed
+            <i className="k1" /> First-time visitor: completed
           </li>
           <li>
-            <i style={{ background: "#6fd3a8" }} /> Low vision: completed
+            <i className="k2" /> Low vision: completed
           </li>
           <li>
-            <i style={{ background: "#ffb27a" }} /> Impatient: gave up at step 2
+            <i className="k3" /> Impatient: gave up at step 2
           </li>
         </ul>
       </section>

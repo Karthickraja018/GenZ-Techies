@@ -5,13 +5,9 @@ import type { Analytics as Data, Journey, Project } from "../types";
 import { Badge, Bars, Card, Empty, Load, Page, percent, Stat, Table } from "../ui";
 
 const KEYS = ["project_id", "journey", "version", "persona"] as const;
-// one hue, light to dark; the text colour flips so the count stays readable
-const RAMP = ["#cce3fd", "#9dc8f7", "#6aabf1", "#2370cd", "#0f4a96"];
-const shade = (rate: number) => {
-  if (rate === 0) return undefined;
-  const i = Math.min(RAMP.length - 1, Math.floor(rate * RAMP.length));
-  return { background: RAMP[i], color: i >= 3 ? "#fff" : "#0b0b0b" };
-};
+// Heat levels 1 to 5 (tokens --heat-1 to --heat-5); level 0 is "nobody stopped here". The count is always printed in the cell.
+const LEVELS = 5;
+const level = (rate: number) => (rate === 0 ? 0 : Math.min(LEVELS, Math.floor(rate * LEVELS) + 1));
 
 export default function Analytics() {
   const [params, setParams] = useSearchParams();
@@ -92,17 +88,17 @@ export default function Analytics() {
                 <p className="muted small">* Completed sessions only. Mixing journeys or modes makes averages hard to compare.</p>
               </Card>
 
-              <h2>Abandonment heatmap</h2>
+              <h2 className="section">Abandonment heatmap</h2>
               <p className="muted">Each cell counts {d.definitions.heatmap}. Select a coloured cell to open those runs.</p>
               {d.heatmaps.map((h) => (
                 <Heatmap key={h.journey} map={h} />
               ))}
 
-              <Card title="Finding distribution" className="fill">
+              <Card title="Finding distribution">
                 <div className="grid tight">
-                  <Bars title="By priority" values={d.findings.by_band} />
+                  <Bars title="By priority" values={d.findings.by_band} toned />
                   <Bars title="By category" values={d.findings.by_category} />
-                  <Bars title="By review" values={d.findings.by_review} />
+                  <Bars title="By review" values={d.findings.by_review} toned />
                 </div>
                 <p className="muted small">
                   {d.findings.total} findings from the {d.findings.runs_counted} newest matching run(s).
@@ -137,7 +133,7 @@ function Heatmap({ map }: { map: Data["heatmaps"][number] }) {
             {map.pages.map((p) => (
               <button
                 key={p.page}
-                style={shade(p.rate)}
+                data-level={level(p.rate)}
                 aria-expanded={open === p.page}
                 disabled={p.stopped === 0}
                 title={`${p.page}: ${p.stopped} stopped of ${p.reached} that reached it`}
@@ -153,9 +149,9 @@ function Heatmap({ map }: { map: Data["heatmaps"][number] }) {
           </div>
           <p className="legend small">
             Share stopped: <span className="swatch none" /> 0%
-            {RAMP.map((c, i) => (
-              <span key={c}>
-                <span className="swatch" style={{ background: c }} /> {i === 0 ? ">0" : i * 20}-{(i + 1) * 20}%
+            {Array.from({ length: LEVELS }, (_, i) => (
+              <span key={i}>
+                <span className="swatch" data-level={i + 1} /> {i === 0 ? ">0" : i * 20}-{(i + 1) * 20}%
               </span>
             ))}
           </p>

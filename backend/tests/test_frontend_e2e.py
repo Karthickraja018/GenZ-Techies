@@ -117,6 +117,8 @@ def test_whole_product(site):
         expect(page.get_by_label("Workspace", exact=True)).to_have_value("default")
 
         page.goto(f"{web}/projects")
+        page.get_by_role("link", name="Create project").click()  # the form lives on its own page
+        heading("Create project")
         page.get_by_label("Name", exact=True).fill("Acme storefront")
         button("Create project").click()
         heading("Acme storefront")
@@ -228,6 +230,8 @@ def test_whole_product(site):
 
         # an external application with a custom journey
         page.goto(f"{web}/applications")
+        page.get_by_role("link", name="Register application").click()
+        heading("Register application")
         page.get_by_label("Name", exact=True).fill("Storefront staging")
         page.get_by_label("Environment 1 base URL").fill(f"{api}/shop/v1")
         button("Register application").click()
@@ -342,7 +346,7 @@ def test_whole_product(site):
         expect(viewer.get_by_role("heading", level=1, name="Dashboard")).to_be_visible()
         viewer.goto(f"{web}/projects")
         expect(viewer.get_by_role("link", name="Acme storefront")).to_be_visible()
-        expect(viewer.get_by_role("heading", name="Create project")).to_have_count(0)
+        expect(viewer.get_by_role("link", name="Create project")).to_have_count(0)
         viewer.goto(f"{web}/runs/{a}/findings")
         expect(viewer.get_by_role("button", name="Accept")).to_have_count(0)
         viewer.get_by_role("button", name="Sign out").click()
@@ -361,8 +365,8 @@ def test_whole_product(site):
 
         # the app passes the same automated accessibility scan it applies to others
         page.set_viewport_size({"width": 1280, "height": 900})
-        screens = ("/", "/projects", f"/projects/{ids['project']}", f"/knowledge/{ids['knowledge']}", "/applications",
-                   f"/applications/{ids['app']}", "/journeys", f"/journeys/{ids['journey']}", "/journeys/new", "/runs",
+        screens = ("/", "/projects", "/projects/new", f"/projects/{ids['project']}", f"/knowledge/{ids['knowledge']}",
+                   "/applications", "/applications/new", f"/applications/{ids['app']}", "/journeys", f"/journeys/{ids['journey']}", "/journeys/new", "/runs",
                    "/runs/new", f"/runs/{a}", f"/runs/{a}/replay", f"/runs/{a}/findings", f"/runs/{a}/clusters",
                    f"/runs/{day2}", f"/runs/{external}", "/findings", "/twins", "/twins/new",
                    "/twins/impatient?tab=observations", "/analytics", f"/compare?a={a}&b={b}", "/ai-providers",

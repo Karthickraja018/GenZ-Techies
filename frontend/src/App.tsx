@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Route, Routes, useLocation } from "react-router";
 import AiProviders from "./pages/AiProviders";
 import Analytics from "./pages/Analytics";
-import { ApplicationDetail, Applications } from "./pages/Applications";
+import { ApplicationDetail, Applications, NewApplication } from "./pages/Applications";
 import Audit from "./pages/Audit";
 import Auth from "./pages/Auth";
 import Clusters from "./pages/Clusters";
@@ -12,7 +12,7 @@ import Findings from "./pages/Findings";
 import { JourneyDetail, JourneyEditor, Journeys } from "./pages/Journeys";
 import { KnowledgeItem } from "./pages/Knowledge";
 import NewRun from "./pages/NewRun";
-import { ProjectDetail, Projects } from "./pages/Projects";
+import { NewProject, ProjectDetail, Projects } from "./pages/Projects";
 import Replay from "./pages/Replay";
 import RunDetail from "./pages/RunDetail";
 import Runs from "./pages/Runs";
@@ -26,23 +26,64 @@ import { useBusy } from "./hooks";
 import { Icon, Mark } from "./icons";
 import NoWorkspace from "./pages/NoWorkspace";
 import { useSession } from "./session";
-import { Empty, Page } from "./ui";
-import { JumpButton, ThemeSwitch } from "./chrome";
+import { Empty, IconButton, Page, Tooltip } from "./ui";
+import { JumpButton } from "./chrome";
 
 const NAV: [string, [to: string, label: string, icon: string][]][] = [
-  ["Overview", [["/", "Dashboard", "dashboard"], ["/projects", "Projects", "projects"], ["/applications", "Applications", "applications"], ["/journeys", "Journeys", "journeys"]]],
+  ["Workspace", [["/", "Dashboard", "dashboard"], ["/projects", "Projects", "projects"], ["/applications", "Applications", "applications"], ["/journeys", "Journeys", "journeys"]]],
   ["Testing", [["/runs/new", "New test run", "play"], ["/runs", "Runs and reports", "runs"], ["/findings", "All findings", "findings"]]],
   ["Intelligence", [["/twins", "Digital twins", "twins"]]],
   ["Analytics", [["/analytics", "Analytics and heatmap", "analytics"], ["/compare", "Compare runs", "compare"]]],
-  ["System", [["/ai-providers", "AI providers", "key"], ["/settings", "Settings", "settings"],["/audit", "Activity log", "activity"]]],
+  ["System", [["/ai-providers", "AI providers", "key"], ["/settings", "Settings", "settings"], ["/audit", "Activity log", "activity"]]],
 ];
+
+const COLLAPSE_KEY = "pp.sidebar";
+const savedCollapsed = () => {
+  try {
+    return localStorage.getItem(COLLAPSE_KEY) === "collapsed";
+  } catch {
+    return false; // storage can be blocked; the sidebar then simply starts open
+  }
+};
+const initials = (name: string) =>
+  name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
 
 export default function App() {
   const { pathname } = useLocation();
   const { me, checking, switchTo, signOut } = useSession();
   const busy = useBusy();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(savedCollapsed);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const openerRef = useRef<HTMLButtonElement>(null);
   useEffect(() => setMenuOpen(false), [pathname]); // phones: the menu closes once a screen is chosen
+
+  const toggleCollapsed = () => {
+    setCollapsed((c) => {
+      try {
+        localStorage.setItem(COLLAPSE_KEY, c ? "open" : "collapsed");
+      } catch {
+        /* the choice lasts until the page is reloaded */
+      }
+      return !c;
+    });
+  };
+
+  // the phone drawer: Escape closes it, focus moves into it when it opens and back to its button when it closes
+  const opened = useRef(false);
+  useEffect(() => {
+    if (menuOpen) {
+      opened.current = true;
+      closeRef.current?.focus();
+      const key = (e: KeyboardEvent) => e.key === "Escape" && setMenuOpen(false);
+      window.addEventListener("keydown", key);
+      return () => window.removeEventListener("keydown", key);
+    }
+    if (opened.current) {
+      opened.current = false;
+      openerRef.current?.focus();
+    }
+  }, [menuOpen]);
 
   if (checking) {
     return (
@@ -60,45 +101,67 @@ export default function App() {
   if (!me) return <Auth />;
   if (!me.workspace_id) return <NoWorkspace />;
   return (
-    <div className="shell">
+    <div className="shell" data-collapsed={collapsed}>
       {busy && <div className="busy-bar" aria-hidden="true" />}
       <a className="skip" href="#main">
         Skip to content
       </a>
-      <nav className="side" aria-label="Main" data-open={menuOpen}>
+      <header className="mobilebar">
+        <Link to="/" className="brand">
+          <Mark />
+          <span>PersonaPilot</span>
+        </Link>
+        <button
+          ref={openerRef}
+          type="button"
+          className="icon-button"
+          aria-label="Open menu"
+          aria-expanded={menuOpen}
+          aria-controls="sidebar"
+          onClick={() => setMenuOpen(true)}
+        >
+          <Icon name="menu" />
+        </button>
+      </header>
+      {menuOpen && <div className="scrim" aria-hidden="true" onClick={() => setMenuOpen(false)} />}
+      <nav className="side" id="sidebar" aria-label="Main" data-open={menuOpen}>
         <div className="side-top">
           <Link to="/" className="brand">
             <Mark />
-            PersonaPilot
+            <span className="brand-name">PersonaPilot</span>
           </Link>
-          <button
-            type="button"
-            className="button menu-toggle"
-            aria-expanded={menuOpen}
-            aria-controls="nav-body"
-            onClick={() => setMenuOpen((o) => !o)}
-          >
-            <Icon name={menuOpen ? "close" : "menu"} />
-            Menu
+          <IconButton
+            className="collapse-toggle"
+            label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            icon="panel-left"
+            aria-expanded={!collapsed}
+            onClick={toggleCollapsed}
+          />
+          <button ref={closeRef} type="button" className="icon-button drawer-close" aria-label="Close menu" onClick={() => setMenuOpen(false)}>
+            <Icon name="close" />
           </button>
         </div>
-        <div className="side-body" id="nav-body">
-          <JumpButton screens={NAV.flatMap(([, links]) => links)} />
+        <div className="side-search">
+          <JumpButton screens={NAV.flatMap(([, links]) => links)} collapsed={collapsed} />
+        </div>
+        <div className="side-nav">
           {NAV.map(([group, links]) => (
             <div key={group} className="nav-group">
               <span className="nav-title">{group}</span>
               {links.map(([to, label, icon]) => (
-                <NavLink key={to} to={to} end={to === "/" || to === "/runs"}>
-                  <Icon name={icon} />
-                  {label}
-                </NavLink>
+                <Tooltip key={to} label={label} side="right" disabled={!collapsed}>
+                  <NavLink to={to} end={to === "/" || to === "/runs"} className="nav-link">
+                    <Icon name={icon} />
+                    <span className="nav-label">{label}</span>
+                  </NavLink>
+                </Tooltip>
               ))}
             </div>
           ))}
+        </div>
+        <div className="side-foot">
           <div className="account">
-            <label className="nav-title" htmlFor="workspace-switch">
-              Workspace
-            </label>
+            <label htmlFor="workspace-switch">Workspace</label>
             <select id="workspace-switch" value={me.workspace_id} onChange={(e) => switchTo(e.target.value)}>
               {me.workspaces.map((w) => (
                 <option key={w.id} value={w.id}>
@@ -106,13 +169,22 @@ export default function App() {
                 </option>
               ))}
             </select>
-            <span className="small account-user">
-              <span title={me.user.email}>{me.user.name}</span>
-              <button className="link on-dark" onClick={signOut}>
-                Sign out
-              </button>
-            </span>
-            <ThemeSwitch />
+            <div className="account-user">
+              <Tooltip label={me.user.name} side="right" disabled={!collapsed}>
+                <span className="who" title={collapsed ? undefined : me.user.email}>
+                  <span className="avatar" aria-hidden="true">
+                    {initials(me.user.name)}
+                  </span>
+                  <span className="account-text">{me.user.name}</span>
+                </span>
+              </Tooltip>
+              <Tooltip label="Sign out" side="right" disabled={!collapsed}>
+                <button type="button" className="button ghost sm" onClick={signOut}>
+                  <Icon name="log-out" />
+                  <span className="account-text">Sign out</span>
+                </button>
+              </Tooltip>
+            </div>
           </div>
         </div>
       </nav>
@@ -123,9 +195,11 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/projects" element={<Projects />} />
+          <Route path="/projects/new" element={<NewProject />} />
           <Route path="/projects/:projectId" element={<ProjectDetail />} />
           <Route path="/knowledge/:itemId" element={<KnowledgeItem />} />
           <Route path="/applications" element={<Applications />} />
+          <Route path="/applications/new" element={<NewApplication />} />
           <Route path="/applications/:appId" element={<ApplicationDetail />} />
           <Route path="/journeys" element={<Journeys />} />
           <Route path="/journeys/new" element={<JourneyEditor />} />
