@@ -33,6 +33,7 @@ export default function Settings() {
         <WorkspaceCard />
         <JiraCard />
         <ServerStatus />
+        <DangerZone />
       </div>
     </Page>
   );
@@ -206,7 +207,7 @@ function WorkspaceCard() {
         onSubmit={(e) => {
           e.preventDefault();
           action.run(async () => {
-            const joined = await post<{ id: string }>(`/api/workspaces/join?code=${encodeURIComponent(join.trim())}`);
+            const joined = await post<{ id: string }>("/api/workspaces/join", { code: join.trim() });
             switchTo(joined.id);
           });
         }}
@@ -363,6 +364,66 @@ function ServerStatus() {
         )}
       </Load>
       <p className="muted small">API keys and connection strings are never sent to the browser.</p>
+    </Card>
+  );
+}
+
+/** Deleting data for good. Each form asks for something only the right person knows. */
+function DangerZone() {
+  const { me, isOwner, signOut } = useSession();
+  const [password, setPassword] = useState("");
+  const [confirmName, setConfirmName] = useState("");
+  const account = useAction();
+  const workspace = useAction();
+  const current = me?.workspaces.find((w) => w.id === me.workspace_id);
+  return (
+    <Card title="Delete data">
+      {isOwner && current && (
+        <form
+          className="form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            workspace.run(async () => {
+              await remove(`/api/workspaces/current?confirm=${encodeURIComponent(confirmName)}`);
+              window.location.assign("/");
+            });
+          }}
+        >
+          <h3>Delete this workspace</h3>
+          <p className="muted small">
+            Removes every run, screenshot, finding, project, journey, note, stored API key and twin of "{current.name}", for everyone in it.
+          </p>
+          <Field label={`Type the workspace name (${current.name}) to confirm`}>
+            <input autoComplete="off" value={confirmName} onChange={(e) => setConfirmName(e.target.value)} />
+          </Field>
+          <ErrorNote message={workspace.error} />
+          <Busy className="button danger" busy={workspace.busy} disabled={confirmName !== current.name}>
+            Delete workspace
+          </Busy>
+        </form>
+      )}
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          account.run(async () => {
+            await remove("/api/auth/me", { current_password: password });
+            await signOut();
+          });
+        }}
+      >
+        <h3>Delete your account</h3>
+        <p className="muted small">
+          A workspace where you are the only member is deleted with everything in it. In a shared workspace you are removed, and another owner must exist first.
+        </p>
+        <Field label="Your password">
+          <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </Field>
+        <ErrorNote message={account.error} />
+        <Busy className="button danger" busy={account.busy} disabled={!password}>
+          Delete my account
+        </Busy>
+      </form>
     </Card>
   );
 }

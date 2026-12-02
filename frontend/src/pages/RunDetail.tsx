@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router";
-import { download, getText, post } from "../api";
+import { Link, useNavigate, useParams } from "react-router";
+import { download, getText, post, remove } from "../api";
 import { useAction, useApi, useNames } from "../hooks";
 import { useSession } from "../session";
 import type { Briefing, FindingsReport, LlmUsage, Project, Run, RunMetrics } from "../types";
@@ -18,7 +18,7 @@ type FullRun = Run & {
 
 export default function RunDetail() {
   const { runId } = useParams();
-  const { canWrite } = useSession();
+  const { canWrite, isOwner } = useSession();
   const run = useApi<FullRun>(`/api/runs/${runId}`, (r) => !r || isActive(r.status));
   const done = run.data?.status === "done";
   const metrics = useApi<RunMetrics>(done ? `/api/runs/${runId}/metrics` : null);
@@ -255,6 +255,9 @@ export default function RunDetail() {
                   {canWrite && <JiraExport runId={runId!} />}
                 </div>
               )}
+              {!isActive(r.status) && (canWrite || isOwner) && (
+                <RunActions runId={runId!} done={done} reloadRun={run.reload} />
+              )}
             </>
           );
         }}
@@ -360,6 +363,70 @@ function JiraExport({ runId }: { runId: string }) {
           }
         </Load>
       )}
+    </Card>
+  );
+}
+
+interface Reanalysis {
+  status: "idle" | "running" | "done" | "failed";
+  total_findings?: number;
+  error?: string | null;
+}
+
+/** Writing the findings again from the recorded evidence, and deleting the run. */
+function RunActions({ runId, done, reloadRun }: { runId: string; done: boolean; reloadRun: () => void }) {
+  const { canWrite, isOwner } = useSession();
+  const navigate = useNavigate();
+  const again = useApi<Reanalysis>(`/api/runs/${runId}/reanalysis`, (d) => d?.status === "running");
+  const { busy, error, run } = useAction();
+  const running = again.data?.status === "running";
+  return (
+    <Card title="More">
+      <div className="row">
+        {done && canWrite && (
+          <Confirm
+            label="Analyse again"
+            question="Write the findings again from the recorded evidence? The browser does not run again. Not possible once findings have been reviewed."
+            yes="Yes, analyse again"
+            no="Keep these findings"
+            busy={busy || running}
+            onYes={() =>
+              run(async () => {
+                await post(`/api/runs/${runId}/reanalyse`);
+                again.reload();
+              }, "Writing the findings again")
+            }
+          />
+        )}
+        {isOwner && (
+          <Confirm
+            label="Delete run"
+            question="Delete this run with its screenshots, findings and reviews for good?"
+            yes="Yes, delete it"
+            no="Keep it"
+            busy={busy}
+            onYes={() =>
+              run(async () => {
+                await remove(`/api/runs/${runId}`);
+                reloadRun();
+                navigate("/runs");
+              }, "Run deleted")
+            }
+          />
+        )}
+      </div>
+      {running && (
+        <p role="status" className="muted">
+          Writing the findings again. This takes a minute or two; the page updates when it is done.
+        </p>
+      )}
+      {again.data?.status === "done" && (
+        <p role="status" className="muted">
+          Analysed again: {again.data.total_findings} findings. <Link to={`/runs/${runId}/findings`}>Review them</Link>.
+        </p>
+      )}
+      {again.data?.status === "failed" && <p className="note warn">The analysis did not finish: {again.data.error}</p>}
+      <ErrorNote message={error} />
     </Card>
   );
 }

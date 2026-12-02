@@ -269,6 +269,15 @@ function FindingCard({ runId, projectId, finding: f, open, onChange }: {
           {f.known_issue.note}
         </p>
       )}
+      {f.jira && (
+        <p className="note">
+          Exported to Jira as{" "}
+          <a href={f.jira.url} target="_blank" rel="noreferrer">
+            {f.jira.key}
+          </a>
+          . Exporting again skips it.
+        </p>
+      )}
       {f.previously_rejected && (
         <p className="note warn">
           Rejected before in <Link to={`/runs/${f.previously_rejected.run_id}/findings?finding=${f.previously_rejected.finding_id}`}>an earlier run</Link>{" "}

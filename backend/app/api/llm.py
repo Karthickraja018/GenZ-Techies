@@ -1,8 +1,8 @@
-"""AI providers: the supported models, and each workspace's API keys.
+"""AI providers: the supported models, each workspace's API keys and its choice of primary providers.
 
-Anyone in the workspace can see which keys exist (masked) and their state; only an owner can change them.
+Anyone in the workspace can see which keys exist (masked), their state and the order models are tried in; only an
+owner can change them.
 """
-import os
 import secrets
 import time
 from typing import Literal
@@ -11,16 +11,19 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field
 
 from .. import llm_keys, security
-from ..llm import ApiKey, ProviderError
+from ..llm import ApiKey, ProviderError, server_keys
 from .auth import Principal, Strict, audit, owner, principal
 
 router = APIRouter()
-MAX_KEYS = 10  # per provider and workspace
+MAX_KEYS = 20  # per provider and workspace
 ROLES = ("decide", "analyse", "verify", "write", "persona")  # the roles the application calls
+# the task whose order stands for each kind of request: writing findings from screenshots, and merging them
+ROUTES = {"image": "analyse", "text": "write"}
+ProviderId = Literal[tuple(llm_keys.PROVIDERS)]
 
 
 class NewKey(Strict):
-    provider: Literal["gemini", "groq"]
+    provider: ProviderId
     api_key: str = Field(min_length=10, max_length=300, pattern=r"^[!-~]+$")
     label: str = Field("", max_length=60)
 
@@ -30,11 +33,24 @@ class KeyEdit(Strict):
     label: str | None = Field(None, min_length=1, max_length=60)
 
 
+class Routing(Strict):
+    """The primary provider for each kind of request; null: no preference."""
+    image: ProviderId | None = None
+    text: ProviderId | None = None
+
+
 def _public(gateway, record: dict) -> dict:
     key = llm_keys.unseal(record)
     return {"id": record["id"], "source": "workspace", "label": record["label"], "hint": record["hint"],
             "enabled": record["enabled"], "readable": key is not None, "added_by": record["added_by"],
             "created_at": record["created_at"], "state": gateway.key_state(key) if key else None}
+
+
+def _server_key(gateway, key: ApiKey, number: int, of: int, key_env: str) -> dict:
+    """Shown as present only: no characters of a server key leave the server."""
+    label = f"Server key {number} ({key_env})" if of > 1 else f"Server key ({key_env})"
+    return {"id": None, "source": "server", "label": label, "hint": None, "enabled": True, "readable": True,
+            "added_by": None, "created_at": None, "state": gateway.key_state(key)}
 
 
 async def _record(request: Request, key_id: str, who: Principal) -> dict:
@@ -44,27 +60,52 @@ async def _record(request: Request, key_id: str, who: Principal) -> dict:
     return record
 
 
+def _vision_providers(gateway) -> set[str]:
+    return {lane.provider for lane in gateway.lanes.values() if lane.vision}
+
+
+def _routes(gateway) -> dict[str, dict[str, list[str]]]:
+    """Per kind of request, the order lanes are tried under each possible primary ("default": none), so the page
+    can show what a choice would do before it is saved."""
+    return {kind: {first or "default": [lane.name for lane in gateway.with_keys(
+                       gateway.stored, {kind: first} if first else {}).ordered(role, kind == "image")]
+                   for first in (None, *llm_keys.PROVIDERS)}
+            for kind, role in ROUTES.items()}
+
+
 @router.get("/api/llm")
 async def setup(request: Request, who: Principal = Depends(principal)):
     base, store = request.app.state.gateway, request.app.state.store
     rows = await llm_keys.records(store, who.workspace_id)
     gateway = await llm_keys.gateway_for(store, base, who.workspace_id)
+    sees = _vision_providers(base)
     providers = []
     for provider_id, info in llm_keys.PROVIDERS.items():
         keys = [_public(gateway, r) for r in rows if r["provider"] == provider_id]
-        server = os.environ.get(info["key_env"])
-        if server:  # shown as present only: no characters of the server's key leave the server
-            keys.append({"id": None, "source": "server", "label": f"Server key ({info['key_env']})", "hint": None,
-                         "enabled": True, "readable": True, "added_by": None, "created_at": None,
-                         "state": gateway.key_state(ApiKey(server))})
-        providers.append({"id": provider_id, **info, "keys": keys})
-    provider_of = {info["key_env"]: provider_id for provider_id, info in llm_keys.PROVIDERS.items()}
+        server = server_keys(info["key_env"]) if llm_keys.server_keys_allowed(who.workspace_id) else []
+        keys += [_server_key(gateway, key, n, len(server), info["key_env"]) for n, key in enumerate(server, 1)]
+        providers.append({"id": provider_id, **info, "vision": provider_id in sees, "keys": keys})
     order = list(dict.fromkeys(name for role in ROLES for name in base.roles.get(role, [])))  # preference order
-    models = [{"lane": lane.name, "model": lane.model, "provider": provider_of.get(lane.key_env),
+    models = [{"lane": lane.name, "model": lane.model, "provider": lane.provider,
                "vision": lane.vision, "rpm": lane.rpm, "tpm": lane.tpm,
                "roles": [r for r in ROLES if lane.name in base.roles.get(r, [])],
                "ready": bool(gateway.keys_for(lane))} for lane in (base.lanes[n] for n in order)]
-    return {"can_store": security.has_stable_key(), "providers": providers, "models": models}
+    chosen = await llm_keys.primary(store, who.workspace_id)
+    return {"can_store": security.has_stable_key(), "providers": providers, "models": models,
+            "routing": {kind: chosen.get(kind) for kind in llm_keys.REQUEST_KINDS}, "routes": _routes(gateway)}
+
+
+@router.put("/api/llm/routing")
+async def set_routing(body: Routing, request: Request, who: Principal = Depends(owner)):
+    """Choose which provider is tried first for screenshots and for text. The others stay behind it as fallback."""
+    store = request.app.state.store
+    if body.image and body.image not in _vision_providers(request.app.state.gateway):
+        raise HTTPException(400, f"{llm_keys.PROVIDERS[body.image]['name']} has no model that reads screenshots")
+    chosen = body.model_dump()
+    await llm_keys.save_primary(store, who.workspace_id, chosen)
+    await audit(store, who, "llm_routing.changed", "llm_settings",
+                f"screenshots: {body.image or 'configured order'}, text: {body.text or 'configured order'}")
+    return chosen
 
 
 @router.post("/api/llm/keys", status_code=201)

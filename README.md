@@ -21,8 +21,10 @@ npm install
 npm run dev                 # http://localhost:5173
 ```
 
-A run needs an LLM API key (Gemini or Groq): put it in `.env` or add it on the **AI providers** page. There is no
-scripted or rule-based mode. If the server has `RUN_TOKEN` set, enter it under **Settings**.
+A run needs an LLM API key (Gemini, Groq, OpenAI, Anthropic or OpenRouter): put it in `.env` or add it on the **AI providers**
+page, where you can also choose which provider reads the screenshots first. There is no scripted or rule-based mode. `RUN_TOKEN` is an optional credential for scripts (header `X-Run-Token`), not something to enter in the app.
+
+A new server lets the first visitor create the first account; after that sign-up is by invitation (set `ALLOW_SIGNUP=1` to open it, `BOOTSTRAP_CODE` to protect the first account). The server's own provider keys are used by the first account's workspace only (`SERVER_KEY_WORKSPACES`); every other workspace adds its own on the **AI providers** page.
 
 ## How findings are made
 

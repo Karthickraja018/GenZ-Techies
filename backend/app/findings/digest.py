@@ -16,7 +16,7 @@ from ..behaviour.observations import page_of
 
 STEP_KEYS = ("step", "action", "target_name", "value", "result", "reason", "friction_note", "screen_note", "clarity",
              "errors_visible", "new_errors", "empty_fields", "feedback_ms", "feedback_window_ms", "control_after",
-             "focus", "target_size")
+             "focus", "target_size", "tab_presses", "keyboard", "mouse_only_control", "left_site", "a11y")
 TEXT_LIMIT = 240
 MAX_REQUESTS = 40
 MAX_CONSOLE = 20

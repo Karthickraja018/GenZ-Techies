@@ -1,6 +1,6 @@
 # Implementation plan
 
-Plan for [the feature specification](../personapilot_feature_specification_v2.md), written 2026-11-28.
+Plan for [the feature specification](./personapilot_feature_specification_v2.md), written 2026-11-28.
 Per-feature status is in [FEATURE_IMPLEMENTATION_MATRIX.md](FEATURE_IMPLEMENTATION_MATRIX.md);
 what has been verified is in [STATUS.md](../STATUS.md).
 

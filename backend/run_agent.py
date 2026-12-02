@@ -3,7 +3,8 @@
 Usage (from backend/):
   python run_agent.py --journey buy
   python run_agent.py --journey register --personas first_time,impatient
-Needs an LLM API key: GEMINI_API_KEY and/or GROQ_API_KEY (environment or backend/.env), or one added in the app.
+Needs an LLM API key: GEMINI_API_KEY, GROQ_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY or OPENROUTER_API_KEY
+(environment or backend/.env), or one added in the app.
 """
 import argparse
 import asyncio
@@ -91,7 +92,7 @@ async def main():
         ap.error(str(e))
     llm = await llm_keys.gateway_for(store, gateway, "default")
     if not (llm.available("decide") and llm.available("analyse")):
-        ap.error("no LLM API key: set GEMINI_API_KEY or GROQ_API_KEY, or add one under AI providers")
+        ap.error("no LLM API key: set a provider key such as GEMINI_API_KEY, or add one under AI providers")
     run_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{args.journey}-{args.version}-{secrets.token_hex(2)}"
     # created as "running" so a server sharing this store does not claim it
     run = {"id": run_id, "status": "running", "summary": [], "finding_count": None, "error": None,

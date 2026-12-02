@@ -3,6 +3,8 @@
 All data endpoints require a signed-in principal and only see their workspace's runs.
 """
 import asyncio
+import base64
+import logging
 import os
 import re
 import secrets
@@ -13,20 +15,30 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
-from .. import aggregate, config, findings, knowledge, llm_keys, pipeline, security, worker
+from .. import aggregate, config, findings, knowledge, llm_keys, maintenance, pipeline, security, worker
 from ..agent.agent import feedback_ms
 from ..findings import reviews as review_log
 from ..llm import ledger as ledgers
+from ..llm.images import shrink
 from ..runs import UnknownTwin, snapshot_twins
 from ..store import ACTIVE
-from .auth import Principal, audit, principal, writer, ws_of
+from .auth import Principal, audit, owner, principal, signup_open, writer, ws_of
 from .targets import application, resolve_journey
 
+log = logging.getLogger("api")
 router = APIRouter()
 RUN_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
 SHOT = re.compile(r"[A-Za-z0-9_]{1,60}\.jpg")
 VERSION = re.compile(r"[A-Za-z0-9._-]{1,40}")
-MAX_ACTIVE_RUNS = 3
+MAX_ACTIVE_RUNS = 3  # queued or running runs per workspace; MAX_ACTIVE_RUNS_TOTAL (default 10) bounds the server
+PDF_EXPORTS = asyncio.Semaphore(1)  # each export starts a Chromium: one at a time keeps a small server alive
+
+
+def _limit(name: str, default: int) -> int:
+    try:
+        return max(0, int(os.environ.get(name, default)))
+    except ValueError:
+        return default
 
 
 class StartRun(BaseModel):
@@ -44,7 +56,7 @@ class StartRun(BaseModel):
 class Review(BaseModel):
     status: Literal["accepted", "rejected", "pending"]
     comment: str = Field("", max_length=1000)
-    reviewer: str = Field("", max_length=60)
+    reviewer: str = Field("", max_length=60, description="Ignored: the signed-in person's name is recorded.")
 
 
 def run_workspace(run: dict) -> str:
@@ -81,6 +93,16 @@ def health():
     return {"ok": True}
 
 
+_schema_seen: dict = {"at": 0.0, "problems": []}
+
+
+async def _schema_problems(store) -> list[str]:
+    """Checked at most once a minute: the answer only changes when someone runs a migration."""
+    if time.time() - _schema_seen["at"] > 60:
+        _schema_seen.update(at=time.time(), problems=await store.schema_problems())
+    return _schema_seen["problems"]
+
+
 @router.get("/api/status")
 async def status(request: Request):
     """Public health summary: no keys, URLs or connection strings."""
@@ -88,6 +110,9 @@ async def status(request: Request):
     try:
         await store.list_runs(1)
         store_state = {"ok": True}
+        problems = await _schema_problems(store)
+        if problems:
+            store_state = {"ok": False, "error": "database schema is incomplete", "missing": problems}
     except Exception as e:
         store_state = {"ok": False, "error": type(e).__name__}
     last = worker.LAST_POLL
@@ -96,11 +121,12 @@ async def status(request: Request):
         "llm_lanes": [{"name": l.name, "model": l.model, "rpm": l.rpm, "vision": l.vision}
                       for l in gateway.available("decide")],
         "token_required": bool(os.environ.get("RUN_TOKEN")),
-        "auth": {"signup": os.environ.get("ALLOW_SIGNUP", "1") == "1"},
+        "auth": {"signup": await signup_open(store)},
         "worker_enabled": os.environ.get("WORKER_ENABLED", "1") == "1",
         "worker_last_poll_s": round(time.time() - last, 1) if last else None,
         "shop_versions": [v for v in ("v1", "v2") if (config.SHOP / v).exists()],
         "max_active_runs": MAX_ACTIVE_RUNS,
+        "max_runs_per_day": _limit("MAX_RUNS_PER_DAY", 40),
         "token_budget": ledgers.budget_from_env(),
         "limits": {"max_steps": 60, "step_timeout_ms": int(os.environ.get("STEP_TIMEOUT_MS", "8000")),
                    "persona_timeout_s": int(os.environ.get("PERSONA_TIMEOUT_S", "600")),
@@ -141,7 +167,29 @@ async def _target(request: Request, who: Principal, body: StartRun, journey: dic
     if not check["ok"]:
         raise HTTPException(400, f"preflight failed for {check['url']}: {check['reason']}. Nothing was run.")
     return {"application_id": app["id"], "application_name": app["name"], "environment_id": env["id"],
-            "environment_name": env["name"], "base_url": env["base_url"], "preflight": check}
+            "environment_name": env["name"], "base_url": env["base_url"],
+            "allowed_hosts": env.get("allowed_hosts", []), "preflight": check}
+
+
+async def _check_run_limits(store, workspace_id: str):
+    """One workspace cannot fill the queue or the day for everyone: runs in progress per workspace and in total, and
+    runs started in the last 24 hours per workspace. (Counted when the run is created, so two requests at the very
+    same moment can pass together: the limits are guard rails, not exact quotas.)"""
+    async def active(workspace: str | None) -> int:
+        return sum(len(rows) for rows in await asyncio.gather(
+            *(store.list_runs(100, workspace_id=workspace, status=s) for s in ACTIVE)))
+
+    if await active(workspace_id) >= MAX_ACTIVE_RUNS:
+        raise HTTPException(429, f"this workspace already has {MAX_ACTIVE_RUNS} runs waiting or running; "
+                                 "wait for one to finish")
+    if await active(None) >= _limit("MAX_ACTIVE_RUNS_TOTAL", 10):
+        raise HTTPException(429, "the server is busy; try again in a few minutes")
+    per_day = _limit("MAX_RUNS_PER_DAY", 40)
+    if per_day:
+        recent = [r for r in await store.list_runs(per_day, workspace_id=workspace_id)
+                  if r["created_at"] > time.time() - 86400]
+        if len(recent) >= per_day:
+            raise HTTPException(429, f"this workspace has started {per_day} runs in the last 24 hours, the daily limit")
 
 
 @router.post("/api/runs", status_code=202)
@@ -169,9 +217,8 @@ async def start_run(body: StartRun, request: Request, who: Principal = Depends(w
     gateway = await llm_keys.gateway_for(store, request.app.state.gateway, who.workspace_id)
     if not all(gateway.available(role) for role in ("decide", findings.engine.ROLE)):
         raise HTTPException(400, "no LLM API key configured: add one under AI providers, "
-                                 "or set GEMINI_API_KEY or GROQ_API_KEY on the server")
-    if sum(r["status"] in ACTIVE for r in await store.list_runs()) >= MAX_ACTIVE_RUNS:
-        raise HTTPException(429, "too many runs queued; wait for one to finish")
+                                 "or set a provider key such as GEMINI_API_KEY on the server")
+    await _check_run_limits(store, who.workspace_id)
     target = await _target(request, who, body, journey)
     safe_version = re.sub(r"[^A-Za-z0-9_-]", "_", body.version)
     run_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{body.journey}-{safe_version}-{secrets.token_hex(2)}"[-80:]
@@ -198,9 +245,8 @@ async def start_run(body: StartRun, request: Request, who: Principal = Depends(w
 
 @router.get("/api/runs")
 async def list_runs(request: Request, project_id: str | None = None, who: Principal = Depends(principal)):
-    runs = await request.app.state.store.list_runs(1000)
-    mine = [r for r in runs if run_workspace(r) == who.workspace_id
-            and (not project_id or r["request"].get("project_id") == project_id)][:50 if not project_id else 1000]
+    mine = await request.app.state.store.list_runs(1000 if project_id else 50, workspace_id=who.workspace_id,
+                                                   project_id=project_id)
     return [{**_view(r), "personas": [s["persona"] for s in r["summary"]],
              "completed": sum(s["outcome"] == "completed" for s in r["summary"]),
              "findings": r["finding_count"]} for r in mine]
@@ -214,6 +260,18 @@ async def get_run(run_id: str, request: Request, who: Principal = Depends(princi
                            "reason": p["reason"], "steps": len(p["events"]), "duration_s": p["duration_s"]}
                           for p in await request.app.state.store.get_persona_runs(run_id)]
     return run
+
+
+@router.delete("/api/runs/{run_id}", status_code=204)
+async def delete_run(run_id: str, request: Request, who: Principal = Depends(owner)):
+    """Remove a finished run for good: its evidence, screenshots, findings, reviews and clusters. Knowledge items
+    that cite it stay (they are the team's notes); they keep the run id as plain text."""
+    run = await _run(request, run_id, who)
+    if run["status"] in ACTIVE:
+        raise HTTPException(409, "cancel the run before deleting it")
+    await maintenance.delete_run(request.app.state.store, run_id)
+    await audit(request.app.state.store, who, "run.deleted", f"run:{run_id}", f"{run['request']['journey']} "
+                f"{run['request']['version']}")
 
 
 @router.post("/api/runs/{run_id}/cancel")
@@ -277,6 +335,11 @@ def _with_links(run_id: str, report: dict) -> dict:
 async def run_findings(run_id: str, request: Request, min_priority: float = 0, status: str | None = None,
                        who: Principal = Depends(principal)):
     report = _with_links(run_id, await _report(request, run_id, who))
+    tickets = {t["finding_id"]: t for t in await request.app.state.store.list_records(
+        "jira_ticket", contains={"run_id": run_id})}
+    for f in report["findings"]:
+        if f["id"] in tickets:  # exported already: shown, and skipped when exporting again
+            f["jira"] = {"key": tickets[f["id"]]["key"], "url": tickets[f["id"]]["url"]}
     report["findings"] = [f for f in report["findings"]
                           if f["priority"] >= min_priority and (not status or f["review_status"] == status)]
     return report
@@ -287,8 +350,7 @@ async def all_findings(request: Request, project_id: str | None = None, status: 
                        band: str | None = None, who: Principal = Depends(principal)):
     """Findings across the 25 newest finished runs of the workspace (or one project)."""
     store = request.app.state.store
-    runs = [r for r in await store.list_runs(1000) if run_workspace(r) == who.workspace_id and r["status"] == "done"
-            and (not project_id or r["request"].get("project_id") == project_id)][:25]
+    runs = await store.list_runs(25, workspace_id=who.workspace_id, project_id=project_id, status="done")
 
     async def one(run):
         report = await store.get_report(run["id"])
@@ -313,7 +375,13 @@ async def run_findings_csv(run_id: str, request: Request, who: Principal = Depen
                              headers={"Content-Disposition": f'attachment; filename="findings-{run_id}.csv"'})
 
 
-async def _markdown(request: Request, run_id: str, who: Principal) -> str:
+def app_url(request: Request) -> str:
+    """The frontend's address for links in exports: the caller's Origin (if it is a plain origin), else APP_URL."""
+    origin = request.headers.get("origin") or os.environ.get("APP_URL", "")
+    return origin.rstrip("/") if re.fullmatch(r"https?://[A-Za-z0-9.:\[\]-]{1,200}/?", origin) else ""
+
+
+async def _markdown(request: Request, run_id: str, who: Principal, image_markers: bool = False) -> str:
     store = request.app.state.store
     report = await _report(request, run_id, who)
     run = await _run(request, run_id, who)
@@ -322,7 +390,7 @@ async def _markdown(request: Request, run_id: str, who: Principal) -> str:
     if record:
         reviews = await asyncio.gather(*(store.get_record("cluster_review", c["id"]) for c in record["clusters"]))
         clusters = [aggregate.with_reviews(c, r) for c, r in zip(record["clusters"], reviews)]
-    return findings.render_md(run_id, report, run["summary"], run, clusters)
+    return findings.render_md(run_id, report, run["summary"], run, clusters, app_url(request), image_markers)
 
 
 @router.get("/api/runs/{run_id}/report", response_class=PlainTextResponse)
@@ -331,13 +399,30 @@ async def run_report(run_id: str, request: Request, who: Principal = Depends(pri
     return PlainTextResponse(await _markdown(request, run_id, who), media_type="text/markdown; charset=utf-8")
 
 
+async def _report_images(request: Request, run_id: str, who: Principal, limit: int = 25) -> dict[str, str]:
+    """A small copy of each finding's first screenshot, as a data: URL, for the PDF."""
+    store = request.app.state.store
+    refs = [r for f in (await _report(request, run_id, who))["findings"][:limit] if (r := findings.evidence_ref(f))]
+
+    async def one(ref: str):
+        persona, _, name = ref.partition("/")
+        try:
+            data = await store.get_screenshot(run_id, persona, name)
+        except Exception:
+            return None
+        return (ref, "data:image/jpeg;base64," + base64.b64encode(shrink(data, 720, 60)).decode()) if data else None
+
+    return dict(x for x in await asyncio.gather(*(one(r) for r in dict.fromkeys(refs))) if x)
+
+
 @router.get("/api/runs/{run_id}/report.pdf")
 async def run_report_pdf(run_id: str, request: Request, who: Principal = Depends(principal)):
     """The same content as the Markdown report, printed by the headless browser."""
     from playwright.async_api import async_playwright
 
-    page_html = findings.render_html(await _markdown(request, run_id, who))
-    async with async_playwright() as p:
+    markdown = await _markdown(request, run_id, who, image_markers=True)
+    page_html = findings.render_html(markdown, await _report_images(request, run_id, who))
+    async with PDF_EXPORTS, async_playwright() as p:
         browser = await p.chromium.launch(args=["--disable-dev-shm-usage", "--disable-gpu"])
         try:
             page = await browser.new_page()
@@ -362,7 +447,8 @@ async def review(run_id: str, finding_id: str, body: Review, request: Request, w
         raise HTTPException(422, "a reason is required to reject a finding")
     store = request.app.state.store
     previous = (await store.get_reviews(run_id)).get(finding_id)
-    entry = {"status": body.status, "comment": body.comment.strip(), "reviewer": body.reviewer.strip() or who.name,
+    # the name shown is the signed-in person's own: a name sent by the client is ignored
+    entry = {"status": body.status, "comment": body.comment.strip(), "reviewer": who.name,
              "reviewer_id": who.user_id, "at": time.time()}
     saved = review_log.append(previous, entry)
     await store.save_review(run_id, finding_id, saved)
@@ -381,21 +467,62 @@ async def llm_usage(run_id: str, request: Request, who: Principal = Depends(prin
             "screen_notes": record.get("screen_notes") or {}}
 
 
-@router.post("/api/runs/{run_id}/reanalyse")
+REANALYSIS_STALE_S = 900  # a job that has shown no result after this long belongs to a server that restarted
+
+
+async def _reanalyse_job(app, who: Principal, run: dict):
+    """Runs after the request has been answered. The outcome is recorded for `GET .../reanalysis`."""
+    store, run_id = app.state.store, run["id"]
+    state = await store.get_record("reanalysis", run_id) or {"id": run_id, "created_at": time.time()}
+    try:
+        report = await pipeline.reanalyse(store, run, app.state.gateway)
+        state.update(status="done", finished_at=time.time(), total_findings=report["total_findings"], error=None)
+        await audit(store, who, "run.reanalysed", f"run:{run_id}", f"{report['total_findings']} findings")
+    except findings.FindingsError as e:
+        state.update(status="failed", finished_at=time.time(), error=str(e)[:300])
+    except Exception as e:  # never leave the status at "running"
+        log.exception("re-analysis of %s failed", run_id)
+        state.update(status="failed", finished_at=time.time(), error=f"{type(e).__name__}: {e}"[:300])
+    try:
+        await store.save_record("reanalysis", state)
+    except Exception:
+        log.exception("could not record the result of the re-analysis of %s", run_id)
+
+
+@router.post("/api/runs/{run_id}/reanalyse", status_code=202)
 async def reanalyse(run_id: str, request: Request, who: Principal = Depends(writer)):
-    """Write the findings again from the stored evidence (no browser, no new decisions)."""
+    """Write the findings again from the stored evidence (no browser, no new decisions). Runs in the background:
+    poll `GET /api/runs/{run_id}/reanalysis`. One at a time per run."""
     run = await _run(request, run_id, who)
     store = request.app.state.store
     if run["status"] != "done":
         raise HTTPException(409, "only a finished run can be analysed again")
     if await store.get_reviews(run_id):
         raise HTTPException(409, "this run has reviewed findings; analysing it again would detach those reviews")
-    try:
-        report = await pipeline.reanalyse(store, run, request.app.state.gateway)
-    except findings.FindingsError as e:
-        raise HTTPException(503, str(e))
-    await audit(store, who, "run.reanalysed", f"run:{run_id}", f"{report['total_findings']} findings")
-    return {k: v for k, v in report.items() if k not in ("findings", "discarded")}
+    current = await store.get_record("reanalysis", run_id)
+    if current and current["status"] == "running" and time.time() - current["started_at"] < REANALYSIS_STALE_S:
+        raise HTTPException(409, "this run is already being analysed again")
+    now = time.time()
+    state = {"id": run_id, "workspace_id": who.workspace_id, "status": "running", "started_at": now,
+             "created_at": (current or {}).get("created_at", now), "by": who.name, "error": None}
+    await store.save_record("reanalysis", state)
+    jobs = request.app.state.__dict__.setdefault("jobs", set())
+    job = asyncio.create_task(_reanalyse_job(request.app, who, run))
+    jobs.add(job)  # a reference, so the task is not collected while it runs
+    job.add_done_callback(jobs.discard)
+    return {"run_id": run_id, "status": "running"}
+
+
+@router.get("/api/runs/{run_id}/reanalysis")
+async def reanalysis_status(run_id: str, request: Request, who: Principal = Depends(principal)):
+    await _run(request, run_id, who)
+    state = await request.app.state.store.get_record("reanalysis", run_id)
+    if not state:
+        return {"run_id": run_id, "status": "idle"}
+    if state["status"] == "running" and time.time() - state["started_at"] > REANALYSIS_STALE_S:
+        return {**state, "status": "failed", "error": "the server restarted before this finished; start it again"}
+    return {"run_id": run_id, **{k: v for k, v in state.items() if k in
+                                ("status", "started_at", "finished_at", "total_findings", "error", "by")}}
 
 
 @router.get("/api/runs/{run_id}/metrics")

@@ -1,6 +1,5 @@
 """Agent loop against the real demo shop in headless Chromium."""
 import asyncio
-import io
 
 import pytest
 from playwright.async_api import async_playwright

@@ -3,11 +3,12 @@ import { Link, useNavigate, useParams } from "react-router";
 import { patch, post } from "../api";
 import { useAction, useApi } from "../hooks";
 import { useSession } from "../session";
-import type { Application, Environment, JourneyDef, Preflight, Project } from "../types";
+import type { Application, JourneyDef, Preflight, Project } from "../types";
 import { Badge, Busy, Card, Empty, ErrorNote, Field, Load, Page, Table, Tag, when } from "../ui";
 import { LatestRuns } from "./Runs";
 
-type EnvDraft = Pick<Environment, "name" | "base_url">;
+type EnvDraft = { name: string; base_url: string; allowed_hosts: string[] };
+const hostList = (text: string) => text.split(/[\s,]+/).map((h) => h.trim().toLowerCase()).filter(Boolean);
 
 function EnvironmentsEditor({ value, onChange }: { value: EnvDraft[]; onChange: (v: EnvDraft[]) => void }) {
   const set = (i: number, key: keyof EnvDraft, text: string) => onChange(value.map((e, n) => (n === i ? { ...e, [key]: text } : e)));
@@ -26,6 +27,12 @@ function EnvironmentsEditor({ value, onChange }: { value: EnvDraft[]; onChange: 
             value={env.base_url}
             onChange={(e) => set(i, "base_url", e.target.value)}
           />
+          <input
+            aria-label={`Environment ${i + 1}: other hosts the participant may visit`}
+            placeholder="Other hosts, e.g. login.example.com"
+            defaultValue={env.allowed_hosts.join(", ")}
+            onChange={(e) => onChange(value.map((x, n) => (n === i ? { ...x, allowed_hosts: hostList(e.target.value) } : x)))}
+          />
           {value.length > 1 && (
             <button type="button" className="link" onClick={() => onChange(value.filter((_, n) => n !== i))}>
               Remove
@@ -34,12 +41,14 @@ function EnvironmentsEditor({ value, onChange }: { value: EnvDraft[]; onChange: 
         </div>
       ))}
       {value.length < 6 && (
-        <button type="button" className="button" onClick={() => onChange([...value, { name: "", base_url: "" }])}>
+        <button type="button" className="button" onClick={() => onChange([...value, { name: "", base_url: "", allowed_hosts: [] }])}>
           Add environment
         </button>
       )}
       <p className="muted small">
         Only http and https addresses on public networks. Do not include passwords in URLs; nothing secret is stored here.
+        The participant stays on the environment's own site: if a link leads to any other host, the session ends there,
+        unless you list that host above (for example a sign-in or payment domain).
       </p>
     </fieldset>
   );
@@ -51,7 +60,7 @@ export function Applications() {
   const projects = useApi<Project[]>("/api/projects");
   const [name, setName] = useState("");
   const [project, setProject] = useState("");
-  const [envs, setEnvs] = useState<EnvDraft[]>([{ name: "Staging", base_url: "" }]);
+  const [envs, setEnvs] = useState<EnvDraft[]>([{ name: "Staging", base_url: "", allowed_hosts: [] }]);
   const { busy, error, run } = useAction();
   const navigate = useNavigate();
   const create = (e: FormEvent) => {
@@ -152,6 +161,7 @@ export function ApplicationDetail() {
                     <td>{e.name}</td>
                     <td>
                       <code>{e.base_url}</code>
+                      {e.allowed_hosts && e.allowed_hosts.length > 0 && <span className="muted small"> (also allowed: {e.allowed_hosts.join(", ")})</span>}
                     </td>
                     <td>
                       <button
@@ -201,7 +211,7 @@ export function ApplicationDetail() {
                     </form>
                   ) : (
                     <div className="row">
-                      <button className="button" onClick={() => setEnvs(a.environments.map(({ name, base_url }) => ({ name, base_url })))}>
+                      <button className="button" onClick={() => setEnvs(a.environments.map(({ name, base_url, allowed_hosts }) => ({ name, base_url, allowed_hosts: allowed_hosts ?? [] })))}>
                         Edit environments
                       </button>
                       <button

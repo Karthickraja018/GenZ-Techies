@@ -168,3 +168,72 @@ def test_every_run_field_the_app_writes_is_a_column():
         for call in re.findall(r"\.update_run\(\w+(?:\[\"id\"\])?,((?:[^()]|\([^()]*\))*)\)", source.read_text(encoding="utf-8")):
             written |= set(re.findall(r"(\w+)=(?!=)", call))
     assert {"status", "cancel_requested"} <= written and written <= columns, written - columns
+
+
+# --- SCL-01, SCL-02, SCL-03: pages, filters and guarded writes ---
+
+def test_lists_are_read_page_by_page_so_nothing_is_cut_at_the_row_cap(monkeypatch):
+    monkeypatch.setattr("app.store.supabase.PAGE", 2)
+    rows = [{"data": {"id": f"r{i}", "created_at": i}} for i in range(5)]
+
+    def handler(request, n):
+        offset, limit = int(request.url.params["offset"]), int(request.url.params["limit"])
+        return httpx.Response(200, json=rows[offset:offset + limit])
+
+    result, seen = call(handler, "list_records", "audit")
+    assert [r["id"] for r in result] == [f"r{i}" for i in range(5)]
+    assert [int(r.url.params["offset"]) for r in seen] == [0, 2, 4]
+    assert all(r.url.params["order"] == "created_at,id" for r in seen)  # a stable order, so pages do not overlap
+
+    runs, seen = call(handler, "list_runs", 3)  # a limit bounds the total, not the page
+    assert len(seen) == 2 and [r.url.params["limit"] for r in seen] == ["2", "1"]
+
+
+def test_filters_are_sent_to_the_database_instead_of_being_applied_afterwards():
+    rows = [{"data": {"id": "a", "created_at": 1}}, {"data": {"id": "b", "created_at": 2}}]
+    result, seen = call(lambda r, n: httpx.Response(200, json=rows), "list_records", "audit", workspace_id="default",
+                        latest=2)
+    params = seen[0].url.params
+    assert params["or"] == "(data->>workspace_id.eq.default,data->>workspace_id.is.null)"
+    assert params["order"] == "created_at.desc,id.desc" and params["limit"] == "2"
+    assert [r["id"] for r in result] == ["b", "a"]  # read newest first, handed back oldest first
+
+    _, seen = call(lambda r, n: httpx.Response(200, json=[]), "list_records", "workspace",
+                   contains={"members": [{"user_id": "u1"}]})
+    assert seen[0].url.params["data"] == 'cs.{"members":[{"user_id":"u1"}]}'
+    _, seen = call(lambda r, n: httpx.Response(200, json=[]), "list_records", "project", workspace_id="ws_1")
+    assert seen[0].url.params["data->>workspace_id"] == "eq.ws_1"
+
+    _, seen = call(lambda r, n: httpx.Response(200, json=[]), "list_runs", 10, workspace_id="ws_1", project_id="p1",
+                   status="done", before=5.0)
+    params = seen[0].url.params
+    assert params["request->>workspace_id"] == "eq.ws_1" and params["request->>project_id"] == "eq.p1"
+    assert params["status"] == "eq.done" and params["created_at"] == "lt.5.0"
+
+
+def test_create_and_replace_report_whether_the_write_won():
+    created, seen = call(lambda r, n: httpx.Response(201, json=[{"kind": "user"}]), "create_record", "email",
+                         {"id": "e", "created_at": 1})
+    assert created is True and seen[0].url.params["on_conflict"] == "kind,id"
+    assert "ignore-duplicates" in seen[0].headers["prefer"]
+    existed, _ = call(lambda r, n: httpx.Response(201, json=[]), "create_record", "email", {"id": "e", "created_at": 1})
+    assert existed is False
+
+    won, seen = call(lambda r, n: httpx.Response(200, json=[{"kind": "workspace"}]), "replace_record", "workspace",
+                     {"id": "w", "created_at": 1}, 2)
+    assert won is True and seen[0].url.params["data->>rev"] == "eq.2" and json.loads(seen[0].content)["data"]["rev"] == 3
+    lost, seen = call(lambda r, n: httpx.Response(200, json=[]), "replace_record", "workspace",
+                      {"id": "w", "created_at": 1}, 0)
+    assert lost is False and seen[0].url.params["or"] == "(data->>rev.is.null,data->>rev.eq.0)"  # never revised
+
+
+def test_a_missing_migration_is_named():
+    def handler(request, n):
+        return httpx.Response(400 if request.url.params["select"] == "cancel_requested" else 200, json=[])
+
+    problems, _ = call(handler, "schema_problems")
+    assert len(problems) == 1 and "005_cancel_requested" in problems[0]
+    complete, _ = call(lambda r, n: httpx.Response(200, json=[]), "schema_problems")
+    assert complete == []
+    with pytest.raises(StoreError):  # a server error says nothing about the schema: it is not reported as missing
+        call(lambda r, n: httpx.Response(503), "schema_problems")

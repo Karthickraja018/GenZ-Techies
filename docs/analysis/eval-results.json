@@ -1,0 +1,158 @@
+{
+ "measured_at": "2026-12-02 02:19",
+ "models": [
+  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash-lite",
+  "openai/gpt-oss-120b",
+  "qwen/qwen3.8-27b"
+ ],
+ "summary": {
+  "v1": {
+   "runs": 1,
+   "findings_mean": 4.0,
+   "findings_matching_planted_mean": 0.75,
+   "mean_agreement": 0.71,
+   "tokens_mean": 57535.0,
+   "failed_calls_total": 0,
+   "recall_mean": 0.6,
+   "recall_min": 0.6,
+   "recall_max": 0.6
+  },
+  "v2": {
+   "runs": 1,
+   "findings_mean": 2.0,
+   "findings_matching_planted_mean": 0.5,
+   "mean_agreement": 0.5,
+   "tokens_mean": 84495.0,
+   "failed_calls_total": 5,
+   "reported_although_fixed_mean": 1.0
+  }
+ },
+ "runs": [
+  {
+   "run": "eval-buy-v1-1796157818-1",
+   "version": "v1",
+   "journey": "buy",
+   "outcomes": [
+    "blocked",
+    "blocked",
+    "blocked"
+   ],
+   "findings": 4,
+   "planted_on_visited_pages": 5,
+   "planted_found": [
+    "P3",
+    "P4",
+    "P8"
+   ],
+   "recall": 0.6,
+   "findings_matching_planted": 0.75,
+   "mean_agreement": 0.71,
+   "screenshot_check": {
+    "kept": 4,
+    "dropped": 1
+   },
+   "without_screenshots": [],
+   "models": [
+    "gemini-3.1-flash-lite",
+    "gemini-3.5-flash-lite",
+    "openai/gpt-oss-120b",
+    "qwen/qwen3.8-27b"
+   ],
+   "tokens": 57535,
+   "calls": 28,
+   "failed_calls": 0,
+   "by_task": {
+    "decide": {
+     "calls": 11,
+     "failed": 0,
+     "tokens": 16049,
+     "cached": 0,
+     "images": 4
+    },
+    "analyse": {
+     "calls": 6,
+     "failed": 0,
+     "tokens": 25164,
+     "cached": 0,
+     "images": 11
+    },
+    "write": {
+     "calls": 2,
+     "failed": 0,
+     "tokens": 3796,
+     "cached": 0,
+     "images": 0
+    },
+    "verify": {
+     "calls": 9,
+     "failed": 0,
+     "tokens": 12526,
+     "cached": 0,
+     "images": 9
+    }
+   }
+  },
+  {
+   "run": "eval-buy-v2-1796157942-1",
+   "version": "v2",
+   "journey": "buy",
+   "outcomes": [
+    "completed",
+    "completed",
+    "completed"
+   ],
+   "findings": 2,
+   "planted_on_visited_pages": 9,
+   "planted_found": [
+    "P5"
+   ],
+   "recall": 0.11,
+   "findings_matching_planted": 0.5,
+   "mean_agreement": 0.5,
+   "screenshot_check": {
+    "kept": 2,
+    "dropped": 0
+   },
+   "without_screenshots": [],
+   "models": [
+    "gemini-3.1-flash-lite",
+    "gemini-3.5-flash-lite",
+    "openai/gpt-oss-120b"
+   ],
+   "tokens": 84495,
+   "calls": 51,
+   "failed_calls": 5,
+   "by_task": {
+    "decide": {
+     "calls": 40,
+     "failed": 4,
+     "tokens": 51336,
+     "cached": 0,
+     "images": 10
+    },
+    "analyse": {
+     "calls": 7,
+     "failed": 1,
+     "tokens": 29122,
+     "cached": 0,
+     "images": 12
+    },
+    "write": {
+     "calls": 2,
+     "failed": 0,
+     "tokens": 1288,
+     "cached": 256,
+     "images": 0
+    },
+    "verify": {
+     "calls": 2,
+     "failed": 0,
+     "tokens": 2749,
+     "cached": 0,
+     "images": 2
+    }
+   }
+  }
+ ]
+}

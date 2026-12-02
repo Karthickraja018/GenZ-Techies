@@ -28,7 +28,7 @@ class GeminiProvider:
             },
         }
         url = f"{lane.base_url or BASE_URL}/models/{lane.model}:generateContent"
-        data = await post_json(client, url, {"x-goog-api-key": key}, body)
+        data = await post_json(client, url, {"x-goog-api-key": key}, body, lane.timeout)
         try:
             out = data["candidates"][0]["content"]["parts"]
             text = "".join(p["text"] for p in out if "text" in p and not p.get("thought")).strip()

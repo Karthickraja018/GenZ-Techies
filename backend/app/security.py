@@ -125,6 +125,27 @@ def _blocked(ip: ipaddress._BaseAddress) -> bool:
     return not ip.is_global or ip.is_multicast
 
 
+def is_public_address(ip: ipaddress._BaseAddress) -> bool:
+    """True for addresses on the public internet (not loopback, private, link-local, reserved or multicast)."""
+    return not _blocked(ip)
+
+
+def site_hosts(base_url: str, extra: list[str] | None = None) -> set[str]:
+    """Host names a participant may stay on: the environment's host (with or without www.) and any it allows."""
+    host = (urlsplit(base_url).hostname or "").lower()
+    allowed = {host, host.removeprefix("www.")} | {h.lower().strip().removeprefix("www.") for h in extra or [] if h.strip()}
+    return {h for h in allowed if h}
+
+
+def within_site(url: str, allowed: set[str]) -> bool:
+    """Is this URL on one of the allowed hosts or their subdomains? Non-web URLs (about:blank, data:) are."""
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https"):
+        return True
+    host = (parts.hostname or "").lower()
+    return any(host == a or host.endswith("." + a) for a in allowed)
+
+
 def check_url_shape(url: str) -> tuple[str, int]:
     """Syntax rules every target URL must meet. Returns (host, port)."""
     if len(url) > 2000:

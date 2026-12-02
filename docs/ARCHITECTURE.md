@@ -14,8 +14,8 @@ Render free web service: one FastAPI process
    |    |- Agent runner (Playwright: 1 browser, 1 context per persona)
    |    |- Findings pipeline (detect -> merge -> score -> write)
    |    '- LLM gateway: router -> rate limiter -> provider adapter
-   |                                              |- Gemini
-   |                                              '- OpenAI-compatible (Groq, others)
+   |                                              |- Gemini, Anthropic (own adapters)
+   |                                              '- OpenAI-compatible (OpenAI, Groq, OpenRouter)
    '- Demo shop (static, /shop/v1)
 Supabase: Postgres (data and queue) + Storage (screenshots)   built
 ```
@@ -55,25 +55,29 @@ All model calls go through `Gateway.complete(role, Schema, system, prompt, image
 | Step | Behaviour | State |
 |---|---|---|
 | Fit | Per lane, drop screenshots (least important last) until the estimate fits its per-minute budget and `max_images` (task profile in `llm.yaml` `tasks`); skip a lane it cannot fit, and lanes without vision when the task requires it | built |
+| Order | The workspace's primary provider for this kind of request (with screenshots, or text only) moves to the front; for screenshots only its models that can see them | built |
 | Choose a lane | First lane in the role's chain with a key that is free within `max_wait`; `avoid` moves lanes to the end (second opinions) | built |
-| Choose a key | The lane's key that is free soonest; ties go to the earlier one: workspace keys in the order added, then the server's | built |
+| Choose a key | The lane's key that is free soonest; among equals the workspace's keys come before the server's, and the one used longest ago first, so keys take turns | built |
 | Pace | Per key and lane: request spacing and a 60 s token window, at 80% of the limit | built |
 | Call | Provider adapter; images dropped for non-vision lanes | built |
 | Validate | JSON parsed into a Pydantic model, plus an optional page check | built |
 | Repair | One retry on the same lane with the rejection reason | built |
-| Rotate | 429 rests that key on that lane for `retry-after` (daily quota 1 h), 403 for 10 min; an invalid key rests on all of the provider's lanes for 10 min | built |
+| Rotate | 429 rests that key on that lane for `retry-after` (daily quota 1 h), 403 for 10 min; a key out of credit (402 and the providers' billing errors) for 10 min; an invalid key rests on all of the provider's lanes for 10 min | built |
 | Fall back | Failures any key would hit rest the lane for all keys: 404 10 min, 5xx 15 s | built |
 | Give up | Two failures per lane and key, or `deadline` reached, raises `LLMError` | built |
 | Estimate | Characters / 4, scaled per lane by a moving average of the prompt tokens providers report | built |
 | Record | Every call and failure goes to the run's token ledger (`llm_usage` record, `GET /api/runs/{id}/llm-usage`) with cached tokens where the provider reports them | built |
 | Daily counters | | planned |
 
-Add a provider: for an OpenAI-compatible API add a lane in `llm.yaml`; otherwise add one module in
-`app/llm/providers/` and register it in `ADAPTERS`. To let users add its keys in the app, also add it to
-`PROVIDERS` in `app/llm_keys.py` and to the `provider` choices in `app/api/llm.py`.
+Add a provider: for an OpenAI-compatible API add lanes in `llm.yaml` (the provider is the lane's `key_env` without
+`_API_KEY`); otherwise add one module in `app/llm/providers/` and register it in `ADAPTERS`. To let users add its keys
+and choose it as primary in the app, also add it to `PROVIDERS` in `app/llm_keys.py`. Adapters: `gemini`, `anthropic`
+(Messages API, version `2026-10-21`, no `temperature`), `openai_compat` (OpenAI, Groq), `openrouter` (`max_tokens`,
+key checked with `/key`).
 
-Keys: `app/llm_keys.py` reads the workspace's keys (encrypted records of kind `llm_key`) and returns a view of
-the shared gateway (`gateway.with_keys`), so usage and cooldowns are shared. Usage and cooldowns are kept in
+Keys: `app/llm_keys.py` reads the workspace's keys (encrypted records of kind `llm_key`) and its primary providers
+(record kind `llm_settings`) and returns a view of the shared gateway (`gateway.with_keys`), so usage and cooldowns are
+shared. A server variable may hold several keys separated by commas. Usage and cooldowns are kept in
 memory and reset on restart.
 
 ### Models and limits (collected 2026-11-27, verify in your own consoles)
@@ -82,6 +86,9 @@ memory and reset on restart.
 |---|---|---|---|
 | `gemini_lite` (primary) | `gemini-3.5-flash-lite` | 15 RPM, 250K TPM, 500 RPD | limits are third-party figures |
 | `groq_qwen` (fallback) | `qwen/qwen3.8-27b` (preview) | 30 RPM, 8K TPM, 1K RPD, 200K TPD | Groq docs; tab (free or developer) unclear |
+| `openai_sol`, `openai_luna` | `gpt-6.2-sol`, `gpt-6-luna` | 60 RPM, 200K TPM (guess) | model ids from OpenAI's docs 2026-12-02; billed per token |
+| `anthropic_opus`, `_sonnet`, `_haiku` | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` | 50 RPM, 90K to 200K TPM (cautious guess; Anthropic's Start tier is higher) | model ids from Anthropic's docs; billed per token |
+| `openrouter_gemini`, `_qwen`, `_gemma` | `google/gemini-3.8-flash`, `qwen/qwen3.8-flash`, `google/gemma-4-31b-it:free` | 60 RPM (free model 20), 200K TPM (guess) | OpenRouter's public model list 2026-12-02 |
 
 Screenshots are resized before sending (768 px for decisions, 1024 px for findings; `app/llm/images.py`). Groq's
 vision model allowed 7,000 input tokens a minute on 2026-12-01, so it takes one resized screenshot per request.
@@ -140,7 +147,7 @@ Persona: id, name, source (preset|generated), version, description, goals[],
 - Patience drops on failed actions, errors, no feedback, repeated questions and low clarity.
 
 Digital twins extend these presets with persistent identity, immutable versions and validated behaviour
-history: see **[Behavioural Intelligence Engine](BEHAVIOURAL_INTELLIGENCE.md)** (built, backend only).
+history: see **[Behavioural Intelligence Engine](BEHAVIOURAL_INTELLIGENCE.md)** (built, with its own screens).
 
 ## 6. Data
 
@@ -180,7 +187,7 @@ Since 2026-11-28 every data endpoint needs `Authorization: Bearer <session>` (or
 credential) and is scoped to one workspace (`X-Workspace`). Further groups: `/api/auth/*`, `/api/workspaces/*`,
 `/api/audit`, `/api/applications/*`, `/api/journeys/*`, `/api/knowledge/*` and `/api/projects/{id}/knowledge|known-issues|search|summary|recurring-issues`,
 `/api/runs/{id}/cancel|briefing|network-events|interaction-events|interactions/{group}|issue-clusters|aggregate|jira|report.pdf`,
-`/api/issue-clusters/*`, `/api/integrations/jira`, `/api/findings`, `/demo-api/orders`. Full list: `/docs` (65 paths).
+`/api/issue-clusters/*`, `/api/integrations/jira`, `/api/findings`, `/demo-api/orders`. Full list: [analysis/05-api-reference.md](analysis/05-api-reference.md) (`/docs` is off unless `EXPOSE_API_DOCS=1`).
 Twin, validation, evolution and comparison endpoints are listed in
 [BEHAVIOURAL_INTELLIGENCE.md](BEHAVIOURAL_INTELLIGENCE.md#9-api). Interactive docs: `/docs`.
 

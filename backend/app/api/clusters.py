@@ -37,6 +37,7 @@ class JiraSettings(Strict):
 
 class JiraExport(Strict):
     finding_ids: list[str] = Field(min_length=1, max_length=25)
+    again: bool = Field(False, description="Create a new issue even for a finding that already has one.")
 
 
 async def _aggregation(request: Request, run_id: str, who: Principal) -> dict:
@@ -46,6 +47,8 @@ async def _aggregation(request: Request, run_id: str, who: Principal) -> dict:
     if record is None:
         if run["status"] != "done":
             raise HTTPException(409, "clusters are built when the run has finished")
+        if who.role == "viewer":  # building calls the model: only people who may make changes cause that
+            raise HTTPException(409, "the clusters of this run have not been built yet; a member can build them")
         record = await _build(request, run, await _report(request, run_id, who))
     return record
 
@@ -136,8 +139,7 @@ async def recurring(project_id: str, request: Request, who: Principal = Depends(
     """Clusters that reappear across runs of a project, by journey and version (AGG-15)."""
     await project(request, project_id, who)
     store = request.app.state.store
-    runs = [r for r in await store.list_runs(1000) if run_workspace(r) == who.workspace_id and r["status"] == "done"
-            and r["request"].get("project_id") == project_id][:20]
+    runs = await store.list_runs(20, workspace_id=who.workspace_id, project_id=project_id, status="done")
     latest = {}
     seen: list[dict] = []
     runs.sort(key=lambda r: r["created_at"])
@@ -222,9 +224,21 @@ async def export_to_jira(run_id: str, body: JiraExport, request: Request, who: P
     if not_accepted:
         raise HTTPException(400, f"only accepted findings can be exported: {', '.join(not_accepted)}")
     origin = request.headers.get("origin") or ""
-    results = await integrations.export(settings, run, [by_id[i] for i in body.finding_ids],
+    made = {t["finding_id"]: t for t in await store.list_records("jira_ticket", contains={"run_id": run_id})}
+    todo = [i for i in body.finding_ids if body.again or i not in made]
+    created = await integrations.export(settings, run, [by_id[i] for i in todo],
                                         lambda f: f"{origin}/runs/{run_id}/findings?finding={f['id']}")
-    ok = sum(r["ok"] for r in results)
-    await audit(store, who, "export.jira", f"run:{run_id}", f"{ok} created, {len(results) - ok} failed: "
-                + ", ".join(r.get("key") or r["finding_id"] for r in results))
-    return {"results": results, "created": ok, "failed": len(results) - ok}
+    for r in created:  # remember each ticket, so exporting again skips it instead of duplicating it
+        if r["ok"]:
+            await store.save_record("jira_ticket", {"id": f"{run_id}--{r['finding_id']}", "run_id": run_id,
+                                                    "finding_id": r["finding_id"], "key": r["key"], "url": r["url"],
+                                                    "workspace_id": who.workspace_id, "created_at": time.time(),
+                                                    "created_by": who.name})
+    fresh = {r["finding_id"]: r for r in created}
+    results = [fresh[i] if i in fresh else {"finding_id": i, "ok": True, "key": made[i]["key"], "url": made[i]["url"],
+                                            "already_exported": True} for i in body.finding_ids]
+    ok = sum(r["ok"] and not r.get("already_exported") for r in results)
+    skipped = sum(bool(r.get("already_exported")) for r in results)
+    await audit(store, who, "export.jira", f"run:{run_id}", f"{ok} created, {skipped} already exported, "
+                f"{sum(not r['ok'] for r in results)} failed: " + ", ".join(r.get("key") or r["finding_id"] for r in results))
+    return {"results": results, "created": ok, "already_exported": skipped, "failed": sum(not r["ok"] for r in results)}

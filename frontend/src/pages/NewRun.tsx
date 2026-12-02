@@ -33,7 +33,9 @@ export default function NewRun() {
   const env = app?.environments.find((e) => e.id === environment) ?? app?.environments[0];
   const forTarget = (journeys.data ?? []).filter((j) => j.application_id === target);
   const journey = forTarget.find((j) => j.id === chosenJourney) ?? forTarget.find((j) => j.id === "buy") ?? forTarget[0];
-  const lanes = llm.data?.models.filter((m) => m.ready && m.roles.includes("decide")) ?? [];
+  // the ready models for choosing steps, in the order tried: the primary screenshot provider's first
+  const order = llm.data?.routes.image[llm.data.routing.image ?? "default"] ?? [];
+  const lanes = order.flatMap((lane) => llm.data!.models.filter((m) => m.lane === lane && m.ready && m.roles.includes("decide")));
   const llmReady = lanes.length > 0 && !!llm.data?.models.some((m) => m.ready && m.roles.includes("analyse"));
   const options =
     kind === "twins"
@@ -45,7 +47,8 @@ export default function NewRun() {
 
   // upper bound: every participant uses its whole step budget (one LLM decision per step)
   const decisions = options.filter((o) => chosen.includes(o.id)).reduce((n, o) => n + Math.min(o.steps, journey?.max_steps ?? 60), 0);
-  const rpm = llmReady ? Math.max(1, ...lanes.map((l) => l.rpm)) : 10;
+  // a step in a real browser plus the model's reply takes seconds, however high the provider's limit is
+  const rpm = llmReady ? Math.min(12, Math.max(1, lanes[0].rpm)) : 10;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -228,8 +231,10 @@ export default function NewRun() {
                   )}
                   {llmReady && (
                     <p className="muted small">
-                      AI models ({lanes.map((l) => l.model).join(", ")}) choose each action and write the findings. Near the token limit the
-                      run stops sending screenshots, then stops the participants and keeps the rest for the findings.
+                      <code translate="no">{lanes[0].model}</code> chooses each action and writes the findings
+                      {lanes.length > 1 && `, with ${lanes.length - 1} ${lanes.length === 2 ? "model" : "models"} standing by`}.{" "}
+                      <Link to="/ai-providers">Change the order</Link>. Near the token limit the run stops sending screenshots, then
+                      stops the participants and keeps the rest for the findings.
                     </p>
                   )}
                   <ErrorNote message={error} />

@@ -2,6 +2,7 @@
 
 Usage, from backend/ (needs an LLM key; uses a throwaway local store unless --runs-dir is given):
   python eval/eval_findings.py --live                       # run v1 and v2 of the buy journey, then score both
+  python eval/eval_findings.py --live --repeat 3 --out eval/results.json   # three times, with a summary per version
   python eval/eval_findings.py --live --personas first_time,low_vision --journey register
   python eval/eval_findings.py --runs-dir runs --run <id> [--run <id>] [--reanalyse]
 
@@ -10,6 +11,10 @@ findings that match a planted problem (a lower bound on precision: real problems
 misses), how repeatable the findings were, what the screenshot check did, and the tokens spent. Planted problems are
 fixed in v2, so v2 findings are reported separately. A model decides which finding matches which planted problem;
 treat the numbers as a guide for tuning prompts, not a benchmark.
+
+With --repeat the whole measurement is done several times and each version gets a summary (mean, lowest and highest
+recall; share of findings that match a planted problem; agreement; problems reported although v2 fixed them). Run it
+again after every change of prompt or model and compare the summaries.
 """
 import argparse
 import asyncio
@@ -88,6 +93,35 @@ async def score(store, gateway, run_id: str) -> dict:
     }
 
 
+def _mean(values: list[float]) -> float | None:
+    return round(sum(values) / len(values), 2) if values else None
+
+
+def summarise(scores: list[dict]) -> dict:
+    """Per application version: how the repeated measurements of recall, matching and agreement vary.
+
+    v1 has the planted problems, so `recall` is how many of them were found. v2 has them fixed, so a finding that
+    still matches one is a false alarm (`reported_although_fixed`); v2 recall is not a goal.
+    """
+    out: dict[str, dict] = {}
+    for version in sorted({s["version"] for s in scores if "version" in s}):
+        mine = [s for s in scores if s.get("version") == version]
+        recalls = [s["recall"] for s in mine if s.get("recall") is not None]
+        entry = {"runs": len(mine), "findings_mean": _mean([s["findings"] for s in mine]),
+                 "findings_matching_planted_mean": _mean([s["findings_matching_planted"] for s in mine
+                                                          if s.get("findings_matching_planted") is not None]),
+                 "mean_agreement": _mean([s["mean_agreement"] for s in mine if s.get("mean_agreement") is not None]),
+                 "tokens_mean": _mean([s["tokens"] for s in mine]),
+                 "failed_calls_total": sum(s.get("failed_calls", 0) for s in mine)}
+        if version == "v2":
+            entry["reported_although_fixed_mean"] = _mean([len(s.get("planted_found", [])) for s in mine])
+        else:
+            entry.update(recall_mean=_mean(recalls), recall_min=min(recalls, default=None),
+                         recall_max=max(recalls, default=None))
+        out[version] = entry
+    return out
+
+
 async def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--live", action="store_true", help="run the journey on v1 and v2 first")
@@ -96,6 +130,7 @@ async def main():
     ap.add_argument("--runs-dir", help="score runs in this local store instead of a new one")
     ap.add_argument("--run", action="append", default=[], help="run id to score (repeatable)")
     ap.add_argument("--reanalyse", action="store_true", help="write the findings again before scoring")
+    ap.add_argument("--repeat", type=int, default=1, help="with --live: measure this many times")
     ap.add_argument("--out", help="also write the scores as JSON to this file")
     args = ap.parse_args()
 
@@ -112,8 +147,8 @@ async def main():
     ids = list(args.run)
     if args.live:
         shop = serve_shop()
-        for version in ("v1", "v2"):
-            run = {"id": f"eval-{args.journey}-{version}-{int(time.time())}", "status": "running", "summary": [],
+        for round_, version in [(n, v) for n in range(1, max(1, args.repeat) + 1) for v in ("v1", "v2")]:
+            run = {"id": f"eval-{args.journey}-{version}-{int(time.time())}-{round_}", "status": "running", "summary": [],
                    "finding_count": None, "error": None, "created_at": time.time(), "claimed_by": "eval",
                    "heartbeat_at": time.time(), "finished_at": None,
                    "request": {"journey": args.journey, "personas": args.personas.split(","), "version": version}}
@@ -127,8 +162,12 @@ async def main():
     scores = [await score(store, gateway, run_id) for run_id in ids]
     for s in scores:
         print(json.dumps(s, indent=1))
+    summary = summarise(scores)
+    print("SUMMARY", json.dumps(summary, indent=1))
     if args.out:
-        Path(args.out).write_text(json.dumps(scores, indent=1), encoding="utf-8")
+        Path(args.out).write_text(json.dumps({"measured_at": time.strftime("%Y-%m-%d %H:%M"), "models": sorted(
+            {m for s in scores for m in s.get("models", [])}), "summary": summary, "runs": scores}, indent=1),
+            encoding="utf-8")
     await gateway.aclose()
     await store.close()
 

@@ -283,8 +283,52 @@ export default function Replay() {
                           label="Keyboard focus"
                           value={step.focus ? (step.focus.visible ? "visible" : "no visible indicator") : undefined}
                         />
+                        <Row
+                          label="Reached by keyboard"
+                          value={
+                            step.keyboard === "unreachable"
+                              ? `no (${step.tab_presses} Tab presses; ${step.result?.replace(/^failed: /, "")})`
+                              : step.tab_presses !== undefined
+                                ? `yes, with ${step.tab_presses} Tab presses`
+                                : undefined
+                          }
+                        />
+                        <Row label="Mouse-only control" value={step.mouse_only_control ? "yes: not a link, button or tab stop" : undefined} />
+                        <Row label="Left the tested site" value={step.left_site} />
                       </dl>
                     </Card>
+
+                    {step.a11y && (
+                      <Card title="Accessibility checks on this page" aside={<Tag>Recorded by tools, not the model</Tag>}>
+                        {step.a11y.axe && (
+                          <>
+                            <p className="muted small">Automated rules (axe), most serious first:</p>
+                            {step.a11y.axe.length === 0 ? (
+                              <p>No violations found.</p>
+                            ) : (
+                              <ul className="list">
+                                {step.a11y.axe.map((rule) => (
+                                  <li key={rule}>
+                                    <code>{rule}</code>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </>
+                        )}
+                        {step.a11y.tab_walk && (
+                          <dl className="facts">
+                            <dt>Tab stops reached</dt>
+                            <dd>
+                              {step.a11y.tab_walk.tab_stops_reached} of {step.a11y.tab_walk.controls_listed} listed controls
+                            </dd>
+                            <Row label="No visible focus indicator" value={step.a11y.tab_walk.no_visible_focus_indicator.join(", ")} />
+                            <Row label="Not reachable with Tab" value={step.a11y.tab_walk.not_reachable_by_tab.join(", ")} />
+                            <Row label="Keyboard trap" value={step.a11y.tab_walk.keyboard_trap ? "yes: focus stopped moving" : undefined} />
+                          </dl>
+                        )}
+                      </Card>
+                    )}
 
                     {(step.reason || step.friction_note) && (
                       <Card title="Rationale recorded during the run" aside={<Tag>LLM statement, not evidence</Tag>}>

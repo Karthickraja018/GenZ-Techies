@@ -10,4 +10,4 @@ Journeys:
 
 Planted flaws are marked `FLAW` in the source and listed in `planted_issues.json`. That file is the ground truth for checking what the agent finds.
 
-A fixed `v2/` will be added later for the before/after comparison.
+`v2/` is the same shop with the v1 flaws fixed, for the before/after comparison.

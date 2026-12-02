@@ -17,8 +17,6 @@ def client(tmp_path, monkeypatch):
                         "WORKER_ENABLED": "0", "SECRET_KEY": "test-secret", "GEMINI_API_KEY": "",
                         "GROQ_API_KEY": "", "ALLOW_SIGNUP": "1"}.items():
         monkeypatch.setenv(name, value)
-    from app.api import auth
-    auth._failures.clear()
     from app.main import app
     with TestClient(app) as c:
         yield c
@@ -46,7 +44,9 @@ def test_supported_models_are_listed_before_any_key_exists(client):
     setup = client.get("/api/llm", headers=signup(client, "a@example.com")).json()
     vision = {m["model"] for m in setup["models"] if m["vision"]}
     assert {"gemini-3.5-flash-lite", "qwen/qwen3.8-27b"} <= vision and not any(m["ready"] for m in setup["models"])
-    assert [p["keys"] for p in setup["providers"]] == [[], []]
+    assert [p["id"] for p in setup["providers"]] == ["gemini", "groq", "openai", "anthropic", "openrouter"]
+    assert all(p["keys"] == [] and p["vision"] for p in setup["providers"])
+    assert {"gpt-6.2-sol", "claude-opus-5-5", "google/gemini-3.8-flash"} <= vision
     assert client.get("/api/llm").status_code == 401
 
 
@@ -89,6 +89,7 @@ def test_only_owners_change_keys_and_workspaces_are_isolated(client, monkeypatch
     assert "qwen/qwen3.8-27b" in ready(client, carol)  # members use the workspace's keys
 
     monkeypatch.setenv("GEMINI_API_KEY", "server-gemini-secret")
+    monkeypatch.setenv("SERVER_KEY_WORKSPACES", "*")  # by default only the operator's own workspace may use it
     shown = client.get("/api/llm", headers=bob)
     server = shown.json()["providers"][0]["keys"]
     assert server[0]["source"] == "server" and server[0]["hint"] is None
@@ -137,3 +138,60 @@ def test_check_reports_which_models_the_key_can_use(client):
     assert not bad.json()["ok"] and "rejected" in bad.json()["message"] and SECRET not in bad.text
     after = client.get("/api/llm", headers=alice)
     assert groq(after.json())["keys"][0]["state"]["invalid"] and SECRET not in after.text
+
+
+# --- the primary provider ---
+
+def routing(client, headers, **body):
+    return client.put("/api/llm/routing", json=body, headers=headers)
+
+
+def test_the_primary_provider_is_saved_per_workspace_and_orders_the_routes(client):
+    alice = signup(client, "a@example.com")
+    before = client.get("/api/llm", headers=alice).json()
+    assert before["routing"] == {"image": None, "text": None}
+    defaults = {kind: orders["default"] for kind, orders in before["routes"].items()}
+    assert defaults["image"][0] == "gemini_lite" and defaults["text"][0] == "groq_gpt_oss_120b"
+    assert before["routes"]["image"]["openrouter"][0] == "openrouter_gemini"  # a preview of each choice
+
+    saved = routing(client, alice, image="anthropic", text="openai")
+    assert saved.status_code == 200 and saved.json() == {"image": "anthropic", "text": "openai"}
+    after = client.get("/api/llm", headers=alice).json()
+    assert after["routes"]["image"]["anthropic"][:3] == ["anthropic_opus", "anthropic_sonnet", "anthropic_haiku"]
+    assert after["routes"]["image"]["default"] == defaults["image"]  # "default" stays the configured order
+    assert after["routes"]["text"]["openai"][:2] == ["openai_sol", "openai_luna"] and after["routing"] == saved.json()
+    add(client, alice)
+    state = client.app.state
+    gateway = asyncio.run(llm_keys.gateway_for(state.store, state.gateway, "default"))
+    assert gateway.primary == {"image": "anthropic", "text": "openai"}
+
+    bob = signup(client, "b@example.com")
+    assert client.get("/api/llm", headers=bob).json()["routing"] == {"image": None, "text": None}
+    assert routing(client, alice, image=None, text=None).status_code == 200
+    assert client.get("/api/llm", headers=alice).json()["routing"] == before["routing"]
+    assert any(e["action"] == "llm_routing.changed" for e in client.get("/api/audit", headers=alice).json())
+
+
+def test_only_owners_choose_the_primary_provider(client):
+    alice = signup(client, "a@example.com")
+    code = client.post("/api/workspaces/current/invites", json={"role": "member"}, headers=alice).json()["code"]
+    carol = signup(client, "c@example.com", invite_code=code)
+    assert routing(client, carol, image="openai").status_code == 403
+    assert routing(client, alice, image="other").status_code == 422
+    assert client.put("/api/llm/routing", json={"image": "openai"}).status_code == 401
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic", "openrouter"])
+def test_keys_for_the_new_providers_make_their_models_ready(client, provider):
+    alice = signup(client, "a@example.com")
+    assert add(client, alice, provider=provider).status_code == 201
+    models = client.get("/api/llm", headers=alice).json()["models"]
+    assert {m["provider"] for m in models if m["ready"]} == {provider}
+
+
+def test_each_server_key_is_listed_without_any_of_its_characters(client, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "first-server-secret,second-server-secret")
+    shown = client.get("/api/llm", headers=signup(client, "a@example.com"))
+    keys = shown.json()["providers"][0]["keys"]
+    assert [k["label"] for k in keys] == ["Server key 1 (GEMINI_API_KEY)", "Server key 2 (GEMINI_API_KEY)"]
+    assert "server-secret" not in shown.text

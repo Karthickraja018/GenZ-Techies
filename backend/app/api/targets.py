@@ -2,9 +2,10 @@
 
 Every base URL passes the server-side request forgery checks in `security`; nothing here stores secrets.
 """
+import re
 import secrets
 import time
-from urllib.parse import urlsplit
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -20,9 +21,15 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
+HOST = r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$"
+ENV_ID = re.compile(r"[A-Za-z0-9_-]{1,40}")
+
+
 class EnvironmentIn(Strict):
     name: str = Field(min_length=1, max_length=40)
     base_url: str = Field(min_length=8, max_length=500)
+    # Other host names the participant may visit (e.g. a sign-in or payment domain). Any other site ends the session.
+    allowed_hosts: list[Annotated[str, Field(pattern=HOST)]] = Field(default_factory=list, max_length=10)
 
     @field_validator("base_url")
     @classmethod
@@ -129,9 +136,8 @@ def _journey_view(record: dict) -> dict:
 @router.get("/api/applications")
 async def list_applications(request: Request, include_archived: bool = False, project_id: str | None = None,
                             who: Principal = Depends(principal)):
-    rows = [a for a in await request.app.state.store.list_records("application")
-            if ws_of(a) == who.workspace_id and (include_archived or not a["archived"])
-            and (not project_id or a["project_id"] == project_id)]
+    rows = [a for a in await request.app.state.store.list_records("application", workspace_id=who.workspace_id)
+            if (include_archived or not a["archived"]) and (not project_id or a["project_id"] == project_id)]
     return rows
 
 
@@ -140,12 +146,22 @@ async def _check_project(request: Request, who: Principal, project_id: str | Non
         await _record(request, who, "project", project_id, "project")
 
 
-def _envs(environments: list[EnvironmentIn]) -> list[dict]:
+def _envs(environments: list[EnvironmentIn], existing: list[dict] | None = None) -> list[dict]:
+    """Environments keep their id when renamed to the same name; new ones get a generated id (a name may contain
+    characters that cannot sit in a URL, and two names can look alike)."""
     names = [e.name.casefold() for e in environments]
     if len(set(names)) != len(names):
         raise HTTPException(400, "environment names must be different")
-    return [{"id": e.name.lower().replace(" ", "-")[:40], "name": e.name, "base_url": e.base_url}
-            for e in environments]
+    known = {e["name"].casefold(): e["id"] for e in existing or [] if ENV_ID.fullmatch(e.get("id", ""))}
+    out, used = [], set()
+    for e in environments:
+        env_id = known.get(e.name.casefold())
+        if not env_id or env_id in used:  # new, or an old name-derived id that two environments shared
+            env_id = f"env_{secrets.token_hex(4)}"
+        used.add(env_id)
+        out.append({"id": env_id, "name": e.name, "base_url": e.base_url,
+                    "allowed_hosts": list(dict.fromkeys(h.lower() for h in e.allowed_hosts))})
+    return out
 
 
 @router.post("/api/applications", status_code=201)
@@ -170,7 +186,7 @@ async def edit_application(app_id: str, body: ApplicationPatch, request: Request
     app = await application(request, who, app_id)
     changes = body.model_dump(exclude_none=True, exclude={"environments"})
     if body.environments is not None:
-        changes["environments"] = _envs(body.environments)
+        changes["environments"] = _envs(body.environments, app["environments"])
     if not changes:
         raise HTTPException(400, "nothing to change")
     app = {**app, **changes, "updated_at": time.time()}
@@ -195,8 +211,8 @@ async def check_environment(app_id: str, env_id: str, request: Request, path: st
 @router.get("/api/journeys")
 async def journeys(request: Request, application_id: str | None = None, include_inactive: bool = False,
                    who: Principal = Depends(principal)):
-    custom = [_journey_view(r) for r in await request.app.state.store.list_records("journey")
-              if ws_of(r) == who.workspace_id]
+    custom = [_journey_view(r) for r in await request.app.state.store.list_records("journey",
+                                                                                    workspace_id=who.workspace_id)]
     rows = builtin_journeys() + custom
     return [j for j in rows if (include_inactive or j["active"])
             and (not application_id or j["application_id"] == application_id)]
@@ -282,8 +298,3 @@ async def duplicate_journey(journey_id: str, request: Request, application_id: s
 
 def start_url(base_url: str, journey: dict) -> str:
     return f"{base_url.rstrip('/')}/{journey['start_path']}"
-
-
-def same_origin(a: str, b: str) -> bool:
-    x, y = urlsplit(a), urlsplit(b)
-    return (x.scheme, x.netloc) == (y.scheme, y.netloc)

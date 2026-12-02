@@ -5,8 +5,10 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from .auth import Principal, audit, principal, writer, ws_of
-from .routes import RUN_ID, run_workspace
+from .auth import Principal, audit, owner, principal, writer, ws_of
+from .. import maintenance
+from ..store import ACTIVE
+from .routes import RUN_ID
 
 router = APIRouter()
 
@@ -37,24 +39,24 @@ async def project(request: Request, project_id: str, who: Principal) -> dict:
 
 
 async def _reject_duplicate(request: Request, who: Principal, name: str, own_id: str | None = None):
-    for other in await request.app.state.store.list_records("project"):
-        if ws_of(other) == who.workspace_id and other["id"] != own_id and other["name"].casefold() == name.casefold():
+    for other in await request.app.state.store.list_records("project", workspace_id=who.workspace_id):
+        if other["id"] != own_id and other["name"].casefold() == name.casefold():
             raise HTTPException(409, f"a project named '{other['name']}' already exists")
 
 
-async def _with_counts(request: Request, projects: list[dict]) -> list[dict]:
-    runs = await request.app.state.store.list_runs(1000)
+async def _with_counts(request: Request, projects: list[dict], workspace_id: str) -> list[dict]:
+    runs = await request.app.state.store.list_runs(1000, workspace_id=workspace_id)
     out = []
     for p in projects:
-        mine = [r for r in runs if r["request"].get("project_id") == p["id"] and run_workspace(r) == ws_of(p)]
+        mine = [r for r in runs if r["request"].get("project_id") == p["id"]]
         out.append({**p, "run_count": len(mine), "last_run_at": max((r["created_at"] for r in mine), default=None)})
     return out
 
 
 @router.get("/api/projects")
 async def list_projects(request: Request, include_archived: bool = False, who: Principal = Depends(principal)):
-    projects = [p for p in await request.app.state.store.list_records("project") if ws_of(p) == who.workspace_id]
-    return await _with_counts(request, [p for p in projects if include_archived or not p["archived"]])
+    projects = await request.app.state.store.list_records("project", workspace_id=who.workspace_id)
+    return await _with_counts(request, [p for p in projects if include_archived or not p["archived"]], who.workspace_id)
 
 
 @router.post("/api/projects", status_code=201)
@@ -70,7 +72,7 @@ async def create_project(body: ProjectIn, request: Request, who: Principal = Dep
 
 @router.get("/api/projects/{project_id}")
 async def get_project(project_id: str, request: Request, who: Principal = Depends(principal)):
-    return (await _with_counts(request, [await project(request, project_id, who)]))[0]
+    return (await _with_counts(request, [await project(request, project_id, who)], who.workspace_id))[0]
 
 
 @router.patch("/api/projects/{project_id}")
@@ -86,4 +88,28 @@ async def edit_project(project_id: str, body: ProjectPatch, request: Request, wh
     action = ("project.archived" if changes.get("archived") else "project.restored") if "archived" in changes \
         else "project.updated"
     await audit(request.app.state.store, who, action, f"project:{project_id}", ", ".join(changes))
-    return (await _with_counts(request, [record]))[0]
+    return (await _with_counts(request, [record], who.workspace_id))[0]
+
+
+@router.delete("/api/projects/{project_id}", status_code=204)
+async def delete_project(project_id: str, request: Request, delete_runs: bool = False, who: Principal = Depends(owner)):
+    """Remove a project and its knowledge items. A project that has runs is only deleted together with them
+    (`delete_runs=true`): archive it instead to keep the history out of the way."""
+    store = request.app.state.store
+    await project(request, project_id, who)
+    runs = await store.list_runs(1000, workspace_id=who.workspace_id, project_id=project_id)
+    if runs and not delete_runs:
+        raise HTTPException(409, f"{len(runs)} runs belong to this project; delete them with it (delete_runs=true) "
+                                 "or archive the project instead")
+    if any(r["status"] in ACTIVE for r in runs):
+        raise HTTPException(409, "a run of this project is still in progress; cancel it first")
+    for run in runs:
+        await maintenance.delete_run(store, run["id"])
+    for item in await store.list_records("knowledge", workspace_id=who.workspace_id):
+        if item.get("project_id") == project_id:
+            await store.delete_record("knowledge", item["id"])
+    for app in await store.list_records("application", workspace_id=who.workspace_id):
+        if app.get("project_id") == project_id:  # applications outlive the project they were filed under
+            await store.save_record("application", {**app, "project_id": None, "updated_at": time.time()})
+    await store.delete_record("project", project_id)
+    await audit(store, who, "project.deleted", f"project:{project_id}", f"{len(runs)} runs removed")

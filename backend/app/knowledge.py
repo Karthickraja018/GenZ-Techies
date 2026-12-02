@@ -9,6 +9,7 @@ import asyncio
 import logging
 import time
 
+from .behaviour.observations import page_of
 from . import findings
 
 log = logging.getLogger("knowledge")
@@ -38,16 +39,15 @@ def in_scope(item: dict, workspace_id: str, project_id: str | None, application_
 
 
 async def items(store, workspace_id: str, project_id: str | None, **scope) -> list[dict]:
-    return [i for i in await store.list_records("knowledge") if in_scope(i, workspace_id, project_id, **scope)]
+    return [i for i in await store.list_records("knowledge", workspace_id=workspace_id)
+            if in_scope(i, workspace_id, project_id, **scope)]
 
 
 async def earlier_findings(store, workspace_id: str, project_id: str, journey_id: str | None = None,
                            before: float | None = None, limit: int = PREVIOUS_RUNS) -> list[tuple[dict, dict]]:
     """(run, finding with its review state) from earlier finished runs of the project."""
-    runs = [r for r in await store.list_runs(1000) if r["status"] == "done"
-            and (r["request"].get("workspace_id") or "default") == workspace_id
-            and r["request"].get("project_id") == project_id
-            and (not journey_id or r["request"]["journey"] == journey_id)
+    runs = [r for r in await store.list_runs(200, workspace_id=workspace_id, project_id=project_id, status="done")
+            if (not journey_id or r["request"]["journey"] == journey_id)
             and (before is None or r["created_at"] < before)][:limit]
     async def one(run):
         report, reviews = await asyncio.gather(store.get_report(run["id"]), store.get_reviews(run["id"]))
@@ -135,8 +135,36 @@ async def earlier_issues(store, run: dict) -> list[dict]:
     return [{"ref": f"E{n}", **issue} for n, issue in enumerate(list(found.values())[:MAX_EARLIER_ISSUES], 1)]
 
 
-async def link_findings(store, run: dict, report: dict) -> dict:
-    """After a project run: link findings to known issues and earlier rejections (HUMAN-07, 08, 09)."""
+def _strip_auto(issue: dict, run_id: str) -> bool:
+    """Drop what an earlier pass over this same run recorded on the issue (a re-analysis writes it again).
+    Evidence a person attached is kept. True if anything was removed."""
+    evidence = [e for e in issue.get("evidence", []) if not (e.get("auto") and e["run_id"] == run_id)]
+    absent = [a for a in issue.get("absent_in", []) if a["run_id"] != run_id]
+    changed = len(evidence) != len(issue.get("evidence", [])) or len(absent) != len(issue.get("absent_in", []))
+    issue["evidence"], issue["absent_in"] = evidence, absent
+    return changed
+
+
+def _could_have_shown(issue: dict, req: dict, results: list[dict] | None, report: dict) -> bool:
+    """May this run's silence count as evidence that the issue is gone? Only if the run did the same journey of the
+    same application, some participant actually reached the page the issue is on, and no session was cut short or
+    left unanalysed (a participant that never got there, or a missing analysis, shows nothing)."""
+    if report.get("warnings") or report.get("partial") or results is None:
+        return False
+    if any(r.get("outcome") == "error" for r in results):
+        return False
+    if not issue.get("journey_id") or issue["journey_id"] != req["journey"]:
+        return False
+    if (issue.get("application_id") or None) != (req.get("application_id") or None):
+        return False
+    page = (issue.get("page") or "").strip("/").lower()
+    return bool(page) and any(page_of(e["url"]).lower() == page for r in results for e in r.get("events", [])
+                              if e.get("url"))
+
+
+async def link_findings(store, run: dict, report: dict, results: list[dict] | None = None) -> dict:
+    """After a project run: link findings to known issues and earlier rejections (HUMAN-07, 08, 09).
+    `results` are the participants' recorded sessions, used to tell whether the run could have seen an issue."""
     req = run["request"]
     workspace_id, project_id = req.get("workspace_id") or "default", req.get("project_id")
     if not project_id:
@@ -151,6 +179,9 @@ async def link_findings(store, run: dict, report: dict) -> dict:
                                   "version": prev_run["request"]["version"],
                                   "same_version": prev_run["request"]["version"] == version}
     now, linked, touched = time.time(), 0, {}
+    for issue in issues:  # a second pass over this run replaces its first, it does not add to it
+        if _strip_auto(issue, run["id"]):
+            touched[issue["id"]] = issue
     for f in report["findings"]:
         if f["key"] in rejected:
             f["previously_rejected"] = rejected[f["key"]]
@@ -165,13 +196,12 @@ async def link_findings(store, run: dict, report: dict) -> dict:
                                         "re-evaluate (possible regression).")
         issue = touched.setdefault(match["id"], match)
         issue.setdefault("evidence", []).append({"run_id": run["id"], "finding_id": f["id"], "version": version,
-                                                 "at": now})
+                                                 "at": now, "auto": True})
     keys_now = {f["key"] for f in report["findings"]}
-    # an issue that did not appear is a candidate for verification, never an automatic one; if a session went
-    # unanalysed, its absence shows nothing
-    for issue in [] if report.get("warnings") else issues:
-        if issue.get("finding_key") and issue["finding_key"] not in keys_now and issue["status"] in (
-                "fixed", "open", "in_progress"):
+    # an issue that did not appear is a candidate for verification, never an automatic one
+    for issue in issues:
+        if (issue.get("finding_key") and issue["finding_key"] not in keys_now
+                and issue["status"] in ("fixed", "open", "in_progress") and _could_have_shown(issue, req, results, report)):
             issue = touched.setdefault(issue["id"], issue)
             issue.setdefault("absent_in", []).append({"run_id": run["id"], "version": version, "at": now})
     for issue in touched.values():

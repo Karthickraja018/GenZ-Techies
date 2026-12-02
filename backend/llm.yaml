@@ -1,7 +1,12 @@
-# LLM lanes and role chains. Limits are free-tier figures collected 2026-11-27;
-# CHECK THEM in Google AI Studio and https://console.groq.com/settings/limits and correct this file.
+# LLM lanes and role chains. A lane is one model of one provider; its provider is named by `key_env`.
+# Limits for Gemini and Groq are free-tier figures collected 2026-11-27; the OpenAI, Anthropic and OpenRouter
+# limits are cautious guesses (model ids checked 2026-12-02). CHECK THEM in each provider's console and correct
+# this file. OpenAI, Anthropic and paid OpenRouter models are billed per token.
 # Each provider may have several API keys (AI providers page, plus key_env on the server). rpm/tpm apply to
-# each key; providers count limits per Google Cloud project / Groq organization, not per key.
+# each key; providers count limits per project, organization or account, not per key.
+#
+# Optional lane settings: sampling: false (the model rejects `temperature`), reasoning_tokens (output allowed on
+# top of the reply for models that think first), timeout (seconds per request), extra (added to the request body).
 settings:
   headroom: 0.8     # use at most this fraction of each per-minute limit
   max_wait: 10      # seconds: if the preferred lane is busier than this, try the next one
@@ -63,19 +68,146 @@ lanes:
     rpm: 10
     tpm: 200000
 
-# Order is preference. Tasks that look at screenshots try vision models first; text-only tasks (merging and grouping
-# findings, drafting profiles) try text models first, which keeps the scarce vision quota for screenshots.
+  openai_sol:
+    adapter: openai_compat
+    base_url: https://api.openai.com/v1
+    model: gpt-6.2-sol
+    key_env: OPENAI_API_KEY
+    vision: true
+    image_tokens: 1100
+    rpm: 60
+    tpm: 200000
+    sampling: false
+    reasoning_tokens: 6000
+    timeout: 180
+    extra:
+      reasoning_effort: low      # this model does not accept "none"
+
+  openai_luna:
+    adapter: openai_compat
+    base_url: https://api.openai.com/v1
+    model: gpt-6-luna
+    key_env: OPENAI_API_KEY
+    vision: true
+    image_tokens: 1100
+    rpm: 60
+    tpm: 200000
+    sampling: false
+    reasoning_tokens: 4000
+    timeout: 120
+    extra:
+      reasoning_effort: low
+
+  anthropic_opus:
+    adapter: anthropic
+    model: claude-opus-5-5
+    key_env: ANTHROPIC_API_KEY
+    vision: true
+    image_tokens: 1000
+    rpm: 50
+    tpm: 200000
+    reasoning_tokens: 6000       # thinking is always on and counts against max_tokens
+    timeout: 180
+    extra:
+      output_config:
+        effort: medium
+      fallbacks: default         # if the model declines a request, Anthropic reruns it on another model
+
+  anthropic_sonnet:
+    adapter: anthropic
+    model: claude-sonnet-5-5
+    key_env: ANTHROPIC_API_KEY
+    vision: true
+    image_tokens: 1000
+    rpm: 50
+    tpm: 200000
+    reasoning_tokens: 6000
+    timeout: 180
+    extra:
+      output_config:
+        effort: low
+      fallbacks: default
+
+  anthropic_haiku:
+    adapter: anthropic
+    model: claude-haiku-5-5
+    key_env: ANTHROPIC_API_KEY
+    vision: true
+    image_tokens: 1000
+    rpm: 50
+    tpm: 90000                   # prompts above 100K tokens cost more
+    reasoning_tokens: 4000
+    timeout: 120
+    extra:
+      output_config:
+        effort: low
+
+  openrouter_gemini:
+    adapter: openrouter
+    base_url: https://openrouter.ai/api/v1
+    model: google/gemini-3.8-flash
+    key_env: OPENROUTER_API_KEY
+    vision: true
+    image_tokens: 1100
+    rpm: 60
+    tpm: 200000
+    reasoning_tokens: 4000
+    timeout: 120
+    extra:
+      reasoning:
+        effort: low
+
+  openrouter_qwen:
+    adapter: openrouter
+    base_url: https://openrouter.ai/api/v1
+    model: qwen/qwen3.8-flash
+    key_env: OPENROUTER_API_KEY
+    vision: true
+    image_tokens: 1100
+    rpm: 60
+    tpm: 200000
+    timeout: 120
+    extra:
+      reasoning:
+        enabled: false
+
+  openrouter_gemma:              # free model: about 20 requests a minute and a small daily allowance
+    adapter: openrouter
+    base_url: https://openrouter.ai/api/v1
+    model: google/gemma-4-31b-it:free
+    key_env: OPENROUTER_API_KEY
+    vision: true
+    image_tokens: 600
+    rpm: 20
+    tpm: 100000
+    timeout: 120
+
+# Order is preference: free tiers first, then the billed providers. A workspace can move one provider to the
+# front, separately for requests with screenshots and for text-only requests (AI providers page).
+# Tasks that look at screenshots try vision models first; text-only tasks (merging and grouping findings,
+# drafting profiles) try text models first, which keeps the scarce free vision quota for screenshots.
 roles:
-  decide:  [gemini_lite, groq_qwen, gemini_lite_31, groq_gpt_oss_120b, groq_gpt_oss_20b]
-  audit:   [gemini_lite, groq_qwen, gemini_lite_31]
-  persona: [groq_gpt_oss_120b, gemini_lite, groq_gpt_oss_20b, gemini_lite_31, groq_qwen]
-  analyse: [gemini_lite, groq_qwen, gemini_lite_31, groq_gpt_oss_120b, groq_gpt_oss_20b]
-  verify:  [gemini_lite, groq_qwen, gemini_lite_31]
-  write:   [groq_gpt_oss_120b, gemini_lite, groq_gpt_oss_20b, gemini_lite_31, groq_qwen]
+  decide:  [gemini_lite, groq_qwen, gemini_lite_31,
+            openai_sol, openai_luna, anthropic_opus, anthropic_sonnet, anthropic_haiku,
+            openrouter_gemini, openrouter_qwen, openrouter_gemma,
+            groq_gpt_oss_120b, groq_gpt_oss_20b]
+  persona: [groq_gpt_oss_120b, gemini_lite, groq_gpt_oss_20b, gemini_lite_31, groq_qwen,
+            openai_luna, openai_sol, anthropic_opus, anthropic_sonnet, anthropic_haiku,
+            openrouter_gemini, openrouter_qwen, openrouter_gemma]
+  analyse: [gemini_lite, groq_qwen, gemini_lite_31,
+            openai_sol, openai_luna, anthropic_opus, anthropic_sonnet, anthropic_haiku,
+            openrouter_gemini, openrouter_qwen, openrouter_gemma,
+            groq_gpt_oss_120b, groq_gpt_oss_20b]
+  verify:  [gemini_lite, groq_qwen, gemini_lite_31,
+            openai_sol, openai_luna, anthropic_opus, anthropic_sonnet, anthropic_haiku,
+            openrouter_gemini, openrouter_qwen, openrouter_gemma]
+  write:   [groq_gpt_oss_120b, gemini_lite, groq_gpt_oss_20b, gemini_lite_31, groq_qwen,
+            openai_sol, openai_luna, anthropic_opus, anthropic_sonnet, anthropic_haiku,
+            openrouter_gemini, openrouter_qwen, openrouter_gemma]
 
 # Task profiles: how many screenshots a task may send, and whether it needs a model that can see them
 # (require: models that cannot are skipped). A request that does not fit a model's per-minute budget loses
-# screenshots, least important last, before that model is skipped.
+# screenshots, least important last, before that model is skipped. A task listed with max_images is an image task.
 tasks:
   decide:  {max_images: 1}
   analyse: {max_images: 2}

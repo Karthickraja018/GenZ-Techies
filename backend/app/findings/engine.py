@@ -175,9 +175,12 @@ def evidence_text(result: dict, persona: dict, journey: dict, earlier: list[dict
     """One participant's session as the prompt for the analysis."""
     profile = {k: persona[k] for k in ("name", "goal_style", "experience_level", "behavior", "constraints", "browser")
                if k in persona}
+    visited = len({page_of(e["url"]) for e in usable_events(result)})
     parts = [
         f"JOURNEY: {journey['name']}\nGOAL: {journey['goal']}",
         f"EXPECTED PATH: {', '.join(journey['direct_path'])}" if journey.get("direct_path") else "",
+        (f"EXPECTED SIZE: the journey should need at most {journey['expected_max_pages']} pages; this participant "
+         f"visited {visited}") if journey.get("expected_max_pages") else "",
         f"PARTICIPANT: {json.dumps(profile, separators=(',', ':'))}",
         f"OUTCOME: {result['outcome']} - {result.get('reason', '')}",
         "STEPS (feedback_ms is when the page first changed after a click; absent with feedback_window_ms present "
@@ -374,6 +377,14 @@ async def _verify(finding: dict, gateway, load_shot, participants: dict[str, dic
     finding["verification"] = record
 
 
+def _concurrency() -> int:
+    """Calls in flight during analysis. All at once can leave later ones waiting past the deadline on free tiers."""
+    try:
+        return max(1, min(8, int(os.environ.get("ANALYSE_CONCURRENCY", "2"))))
+    except ValueError:
+        return 2
+
+
 def _samples(samples: int | None) -> int:
     if samples is not None:
         return max(1, samples)
@@ -392,10 +403,12 @@ async def build(results: list[dict], journey: dict, gateway, participants: dict[
         raise FindingsError("no LLM API key configured, so findings cannot be generated")
     ledger = ledgers.current()
     sessions = [r for r in results if usable_events(r)]
+    room = asyncio.Semaphore(_concurrency())  # at once, only as many calls as the per-minute limits can serve
 
-    def analyse(result, sample=0, avoid=()):
-        return _analyse(result, participants.get(result["persona"], {}), journey, list(earlier), gateway, load_shot,
-                        sample, avoid)
+    async def analyse(result, sample=0, avoid=()):
+        async with room:
+            return await _analyse(result, participants.get(result["persona"], {}), journey, list(earlier), gateway,
+                                  load_shot, sample, avoid)
 
     done = await asyncio.gather(*(analyse(r) for r in sessions), return_exceptions=True)
     candidates, models, warnings, notes, unseen = [], set(), [], [], []
@@ -449,7 +462,11 @@ async def build(results: list[dict], journey: dict, gateway, participants: dict[
         if ledger and not ledger.extras_allowed():
             notes.append("Screenshot check skipped: the run's token budget is nearly spent.")
         else:
-            await asyncio.gather(*(_verify(f, gateway, load_shot, participants) for f in findings))
+            async def check(finding):
+                async with room:
+                    await _verify(finding, gateway, load_shot, participants)
+
+            await asyncio.gather(*(check(f) for f in findings))
     discarded = [f for f in findings if (f.get("verification") or {}).get("verdict") == "dropped"]
     findings = [f for f in findings if f not in discarded]
     findings.sort(key=lambda f: (-f["priority"], -f["agreement"]["seen"] / max(f["agreement"]["of"], 1)))

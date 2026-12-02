@@ -156,7 +156,7 @@ async function write<T>(method: "POST" | "PATCH" | "PUT" | "DELETE", path: strin
 export const post = <T>(path: string, body?: unknown) => write<T>("POST", path, body ?? {});
 export const patch = <T>(path: string, body: unknown) => write<T>("PATCH", path, body);
 export const put = <T>(path: string, body: unknown) => write<T>("PUT", path, body);
-export const remove = (path: string) => write<void>("DELETE", path);
+export const remove = (path: string, body?: unknown) => write<void>("DELETE", path, body);
 
 export const getText = async (path: string) => (await send(path)).text();
 

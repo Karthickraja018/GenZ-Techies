@@ -1,6 +1,4 @@
 """Dashboard and analytics endpoints (read only)."""
-from typing import Literal
-
 from fastapi import APIRouter, Depends, Query, Request
 
 from .. import insights

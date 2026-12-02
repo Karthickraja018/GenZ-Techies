@@ -21,6 +21,8 @@ import httpx
 import pytest
 from playwright.sync_api import expect, sync_playwright
 
+from conftest import PROVIDER_KEYS
+
 BACKEND = Path(__file__).parent.parent
 FRONTEND = BACKEND.parent / "frontend"
 VITE = FRONTEND / "node_modules" / "vite" / "bin" / "vite.js"
@@ -50,8 +52,8 @@ def wait_for(url: str):
 def site(tmp_path_factory):
     api, web = free_port(), free_port()
     env = {**os.environ, "PORT": str(api), "RUNS_DIR": str(tmp_path_factory.mktemp("runs")), "RUN_TOKEN": "",
-           "SUPABASE_URL": "", "SUPABASE_KEY": "", "GEMINI_API_KEY": "", "GROQ_API_KEY": "", "WORKER_ENABLED": "1",
-           "ALLOW_PRIVATE_TARGETS": "1", "SECRET_KEY": "e2e-secret"}
+           "SUPABASE_URL": "", "SUPABASE_KEY": "", "WORKER_ENABLED": "1", "ALLOW_PRIVATE_TARGETS": "1",
+           "SECRET_KEY": "e2e-secret", **{name + suffix: "" for name in PROVIDER_KEYS for suffix in ("", "S")}}
     servers = [
         subprocess.Popen([sys.executable, "tests/fake_server.py"], cwd=BACKEND, env=env),
         subprocess.Popen(["node", str(VITE), "preview", "--host", "127.0.0.1", "--port", str(web), "--strictPort"],
@@ -304,9 +306,25 @@ def test_whole_product(site):
         code = page.locator(".note.ok code").inner_text()
         snap("settings")
 
+        # AI providers: the primary provider moves to the front of the order, and the choice is kept
+        page.goto(f"{web}/ai-providers")
+        first_stop = page.get_by_role("list", name="Screenshots: order tried").get_by_role("listitem").first
+        expect(first_stop).to_contain_text("gemini")
+        page.get_by_label("Primary provider for screenshots").select_option("anthropic")
+        expect(first_stop).to_contain_text("claude-opus-5-5")  # previewed before it is saved
+        button("Save primary providers").click()
+        expect(button("Save primary providers")).to_be_disabled()
+        page.reload()
+        expect(page.get_by_label("Primary provider for screenshots")).to_have_value("anthropic")
+        page.get_by_role("navigation", name="Providers").get_by_role("button", name="OpenRouter").click()
+        expect(page.get_by_role("heading", name="OpenRouter", exact=True)).to_be_visible()
+        page.get_by_label("New OpenRouter API keys").fill("or-key-one-0001, or-key-two-0002")
+        expect(button("Add 2 OpenRouter keys")).to_be_enabled()
+        snap("ai-providers")
+
         page.goto(f"{web}/audit")
         for action in ("project.created", "finding.accepted", "export.pdf", "run.cancel_requested", "application.created",
-                       "member.invited", "knowledge.updated", "cluster.accepted"):
+                       "member.invited", "knowledge.updated", "cluster.accepted", "llm_routing.changed"):
             expect(page.get_by_role("cell", name=action, exact=True).first).to_be_visible()
 
         page.goto(web)
@@ -319,7 +337,7 @@ def test_whole_product(site):
         viewer.get_by_label("Your name").fill("Viv")
         viewer.get_by_label("Email").fill("viv@example.com")
         viewer.get_by_label("Password").fill("another password")
-        viewer.get_by_label("Invitation code (optional)").fill(code)
+        viewer.get_by_label("Invitation or setup code (optional)").fill(code)
         viewer.get_by_role("button", name="Create account", exact=True).click()
         expect(viewer.get_by_role("heading", level=1, name="Dashboard")).to_be_visible()
         viewer.goto(f"{web}/projects")
@@ -334,7 +352,7 @@ def test_whole_product(site):
         # narrow screens: no page wider than the window
         page.set_viewport_size({"width": 390, "height": 800})
         for path in ("/", f"/runs/{a}", f"/runs/{a}/replay", f"/runs/{a}/findings", f"/runs/{a}/clusters",
-                     f"/projects/{ids['project']}", "/settings", "/twins/impatient?tab=metrics"):
+                     f"/projects/{ids['project']}", "/settings", "/twins/impatient?tab=metrics", "/ai-providers"):
             page.goto(web + path)
             settled()
             width = page.evaluate("document.documentElement.scrollWidth")
@@ -347,7 +365,8 @@ def test_whole_product(site):
                    f"/applications/{ids['app']}", "/journeys", f"/journeys/{ids['journey']}", "/journeys/new", "/runs",
                    "/runs/new", f"/runs/{a}", f"/runs/{a}/replay", f"/runs/{a}/findings", f"/runs/{a}/clusters",
                    f"/runs/{day2}", f"/runs/{external}", "/findings", "/twins", "/twins/new",
-                   "/twins/impatient?tab=observations", "/analytics", f"/compare?a={a}&b={b}", "/settings", "/audit")
+                   "/twins/impatient?tab=observations", "/analytics", f"/compare?a={a}&b={b}", "/ai-providers",
+                   "/settings", "/audit")
         for scheme in ("light", "dark"):
             page.emulate_media(color_scheme=scheme)
             for path in screens:

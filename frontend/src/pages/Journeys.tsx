@@ -261,7 +261,7 @@ function JourneyForm({ apps, journey, initialApp }: { apps: Application[]; journ
             <Field label="Start path" hint="Relative to the environment's base URL, e.g. login or shop/cart. Empty for the home page.">
               <input maxLength={300} value={d.start_path} onChange={set("start_path")} />
             </Field>
-            <Field label="Test data" hint="One per line: key=value. Use test accounts only; values are stored as plain text.">
+            <Field label="Test data" hint="One per line: key=value. Use test accounts only. Values are stored as plain text and sent to the AI model with every decision, together with screenshots and page text.">
               <textarea rows={4} value={d.test_data} onChange={set("test_data")} />
             </Field>
           </div>

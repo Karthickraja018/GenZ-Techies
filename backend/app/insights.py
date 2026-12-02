@@ -20,6 +20,7 @@ RUN_STATUSES = ("queued", "running", "analyzing", "done", "failed", "cancelled")
 OUTCOMES = ("completed", "abandoned", "blocked", "error")
 BANDS = ("critical", "high", "medium", "low")
 REVIEW_STATES = ("pending", "accepted", "rejected")
+RUN_ENDINGS = {"done": "finished", "failed": "failed", "cancelled": "cancelled"}
 
 
 def _ws(record: dict) -> str:
@@ -27,9 +28,7 @@ def _ws(record: dict) -> str:
 
 
 async def _runs(store: Store, workspace_id: str, project_id: str | None) -> list[dict]:
-    runs = await store.list_runs(MAX_RUNS)
-    return [r for r in runs if (r["request"].get("workspace_id") or "default") == workspace_id
-            and (not project_id or r["request"].get("project_id") == project_id)]
+    return await store.list_runs(MAX_RUNS, workspace_id=workspace_id, project_id=project_id)
 
 
 async def _reports(store: Store, runs: list[dict]) -> list[tuple[dict, dict]]:
@@ -108,7 +107,7 @@ async def dashboard(store: Store, workspace_id: str = "default", project_id: str
         activity.append({"type": "run_queued", "at": r["created_at"], "run_id": r["id"], "label": f"Run queued: {what}"})
         if r.get("finished_at"):
             activity.append({"type": f"run_{r['status']}", "at": r["finished_at"], "run_id": r["id"],
-                             "label": f"Run {'finished' if r['status'] == 'done' else 'failed'}: {what}"})
+                             "label": f"Run {RUN_ENDINGS.get(r['status'], r['status'])}: {what}"})
     for run, f in all_findings:
         activity += [{"type": "review", "at": h["at"], "run_id": run["id"], "finding_id": f["id"],
                       "label": f"{h['reviewer']} marked '{f['title']}' {h['status']}"} for h in f["review_history"]]
@@ -166,8 +165,8 @@ async def analytics(store: Store, workspace_id: str = "default", project_id: str
                     journey: str | None = None,
                     version: str | None = None, persona: str | None = None) -> dict:
     wanted = {"journey": journey, "version": version}
-    runs = [r for r in await _runs(store, workspace_id, project_id)
-            if r["status"] == "done" and all(not v or r["request"].get(k) == v for k, v in wanted.items())]
+    finished = [r for r in await _runs(store, workspace_id, project_id) if r["status"] == "done"]
+    runs = [r for r in finished if all(not v or r["request"].get(k) == v for k, v in wanted.items())]
     runs = runs[:HEATMAP_RUNS]
     loaded = await asyncio.gather(*(store.get_persona_runs(r["id"]) for r in runs))
     every = [(run, p) for run, group in zip(runs, loaded) for p in group if p["outcome"]]
@@ -200,6 +199,7 @@ async def analytics(store: Store, workspace_id: str = "default", project_id: str
     eligible = len(chosen) - totals["error"]
     return {
         "filters": {**wanted, "project_id": project_id, "persona": persona},
+        "versions": sorted({r["request"]["version"] for r in finished}),  # what the version filter can offer
         "runs_counted": len(runs), "persona_runs": len(chosen), "personas": sorted({p["persona"] for _, p in every}),
         "outcomes": totals, "eligible": eligible,
         "completion_rate": round(totals["completed"] / eligible, 4) if eligible else None,

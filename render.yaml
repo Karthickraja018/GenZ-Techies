@@ -10,6 +10,12 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_KEY
@@ -18,8 +24,20 @@ services:
         sync: false
       - key: SECRET_KEY
         generateValue: true
-      - key: ALLOW_SIGNUP
+      # Sign-up is open only until the first account exists. That account is created with this setup code (find it
+      # under Environment in the Render dashboard); everyone else joins by invitation. Set ALLOW_SIGNUP=1 to open it.
+      - key: BOOTSTRAP_CODE
+        generateValue: true
+      # Behind Render's proxy the real client address is the last X-Forwarded-For entry.
+      - key: TRUST_PROXY
         value: "1"
+      # Which workspaces may spend this server's own provider keys. Default: the first account's workspace only.
+      # Everyone else adds their own keys under AI providers. "*" gives every workspace the server's keys.
+      - key: SERVER_KEY_WORKSPACES
+        value: default
+      # Optional credential for scripts (header X-Run-Token); acts as owner of the default workspace.
+      - key: RUN_TOKEN
+        generateValue: true
       - key: MAX_CONCURRENT_PERSONAS
         value: "1"
       - key: STEP_TIMEOUT_MS

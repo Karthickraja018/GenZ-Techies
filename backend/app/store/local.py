@@ -2,10 +2,20 @@
 import asyncio
 import json
 import os
+import shutil
 import time
 from pathlib import Path
 
 from .base import ACTIVE
+
+
+def _includes(value, fragment) -> bool:
+    """JSON containment, as Postgres jsonb `@>` defines it."""
+    if isinstance(fragment, dict):
+        return isinstance(value, dict) and all(k in value and _includes(value[k], v) for k, v in fragment.items())
+    if isinstance(fragment, list):
+        return isinstance(value, list) and all(any(_includes(item, f) for item in value) for f in fragment)
+    return value == fragment and type(value) is type(fragment)
 
 
 class LocalStore:
@@ -32,9 +42,18 @@ class LocalStore:
     async def get_run(self, run_id):
         return self._read(self._run_file(run_id))
 
-    async def list_runs(self, limit=50):
+    async def list_runs(self, limit=50, *, workspace_id=None, project_id=None, status=None, before=None):
         runs = [self._read(f) for f in self.root.glob("*/run.json")]
+        runs = [r for r in runs
+                if (not workspace_id or (r["request"].get("workspace_id") or "default") == workspace_id)
+                and (not project_id or r["request"].get("project_id") == project_id)
+                and (not status or r["status"] == status)
+                and (before is None or r["created_at"] < before)]
         return sorted(runs, key=lambda r: r["created_at"], reverse=True)[:limit]
+
+    async def delete_run(self, run_id):
+        async with self._lock:
+            shutil.rmtree(self.root / run_id, ignore_errors=True)
 
     async def update_run(self, run_id, **fields):
         async with self._lock:
@@ -102,6 +121,10 @@ class LocalStore:
             self._write(self._twin_file(twin["id"], "versions"), [version])
             self._write(self._twin_file(twin["id"], "twin"), twin)  # written last: marks the twin complete
             return True
+
+    async def delete_twin(self, twin_id):
+        async with self._lock:
+            shutil.rmtree(self.root / "_twins" / twin_id, ignore_errors=True)
 
     async def get_twin(self, twin_id):
         return self._read(self._twin_file(twin_id, "twin"))
@@ -177,16 +200,41 @@ class LocalStore:
             path = self._records_file(kind)
             self._write(path, {**self._read(path, {}), record["id"]: record})
 
+    async def create_record(self, kind, record):
+        async with self._lock:
+            path = self._records_file(kind)
+            rows = self._read(path, {})
+            if record["id"] in rows:
+                return False
+            self._write(path, {**rows, record["id"]: record})
+            return True
+
+    async def replace_record(self, kind, record, expected_rev):
+        async with self._lock:
+            path = self._records_file(kind)
+            rows = self._read(path, {})
+            if (rows.get(record["id"]) or {}).get("rev", 0) != expected_rev:
+                return False
+            self._write(path, {**rows, record["id"]: {**record, "rev": expected_rev + 1}})
+            return True
+
     async def get_record(self, kind, record_id):
         return self._read(self._records_file(kind), {}).get(record_id)
 
-    async def list_records(self, kind):
-        return sorted(self._read(self._records_file(kind), {}).values(), key=lambda r: (r["created_at"], r["id"]))
+    async def list_records(self, kind, *, workspace_id=None, contains=None, latest=None):
+        rows = [r for r in self._read(self._records_file(kind), {}).values()
+                if (not workspace_id or (r.get("workspace_id") or "default") == workspace_id)
+                and (not contains or _includes(r, contains))]
+        rows = sorted(rows, key=lambda r: (r["created_at"], r["id"]))
+        return rows[-latest:] if latest else rows
 
     async def delete_record(self, kind, record_id):
         async with self._lock:
             path = self._records_file(kind)
             self._write(path, {k: v for k, v in self._read(path, {}).items() if k != record_id})
+
+    async def schema_problems(self):
+        return []
 
     async def close(self):
         pass

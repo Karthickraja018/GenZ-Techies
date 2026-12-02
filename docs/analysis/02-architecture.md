@@ -17,6 +17,9 @@ flowchart LR
   target["Application under test<br/>built-in demo shop or registered web app"]
   gemini["Google Gemini API"]
   groq["Groq API"]
+  openai["OpenAI API"]
+  anthropic["Anthropic API"]
+  openrouter["OpenRouter API"]
   supa[("Supabase<br/>Postgres and Storage")]
   jira["Jira Cloud<br/>optional"]
 
@@ -55,7 +58,7 @@ flowchart TB
   db[("Supabase Postgres<br/>data and run queue")]
   bucket[("Supabase Storage<br/>private bucket: screenshots")]
   files[("Local files<br/>backend/runs, when Supabase is not set")]
-  models["Gemini and Groq"]
+  models["Gemini, Groq, OpenAI, Anthropic, OpenRouter"]
   site["Application under test"]
 
   ui -->|"HTTPS JSON, polled every 2 s while a run is active"| api
@@ -79,12 +82,15 @@ flowchart TB
 | Deployment file | What it does |
 |---|---|
 | [Dockerfile](../../Dockerfile) | `python:3.12-slim`, installs requirements and Playwright's headless shell, copies `backend/` and `demo-shop/`, runs as user `app`, one `uvicorn` process on `$PORT` (10000) |
-| [render.yaml](../../render.yaml) | Free Docker web service, health check `/healthz`, generates `SECRET_KEY`, `ALLOW_SIGNUP=1`, one participant at a time, 15 s step timeout |
-| [frontend/vercel.json](../../frontend/vercel.json) | Rewrites every path to `index.html` (client-side routing) |
+| [render.yaml](../../render.yaml) | Free Docker web service, health check `/healthz`, generates `SECRET_KEY`, `BOOTSTRAP_CODE` (the first account's setup code) and `RUN_TOKEN`, trusts the proxy header, one participant at a time, 15 s step timeout |
+| [frontend/vercel.json](../../frontend/vercel.json) | Rewrites every path to `index.html` (client-side routing) and sets security headers and a content security policy |
+| [.github/workflows/ci.yml](../../.github/workflows/ci.yml) | Frontend build, `ruff`, `mypy` (advisory), backend tests, browser tests |
 | [frontend/vite.config.ts](../../frontend/vite.config.ts) | Dev proxy for `/api`, `/healthz`, `/screenshots`, `/shop` (not `/demo-api`) |
 
-One process is a hard constraint today: the queue worker, rate limiter, key cooldowns, login-failure counter and demo
-order book all live in memory.
+By default one process runs everything. The queue worker can also run apart from the API (`python -m app.worker`, with
+`WORKER_ENABLED=0` on the API) or in several loops (`WORKER_CONCURRENCY`). What still lives in the memory of each
+process: the model rate limiter and key cooldowns (so a second API process would count limits separately), request
+metrics, and the demo order book. Sign-in and sign-up counters are in the store.
 
 ## 3. Technology stack
 
@@ -93,7 +99,7 @@ order book all live in memory.
 | Frontend | React 19.3, TypeScript 7, react-router 8.5, Vite 8.4, plain CSS, self-hosted fonts. No UI, state or chart library |
 | Backend | Python 3.12, FastAPI 0.165, Pydantic 2.14, uvicorn, httpx, PyYAML, Pillow |
 | Browser automation | Playwright 1.65 (Chromium) |
-| AI | Gemini REST and any OpenAI-compatible API (Groq), through the project's own gateway. No vendor SDKs |
+| AI | Gemini REST, the Anthropic Messages API and any OpenAI-compatible API (OpenAI, Groq, OpenRouter), through the project's own gateway. No vendor SDKs |
 | Data | Supabase over PostgREST and Storage REST, or local JSON files |
 | Security primitives | Standard library: scrypt, HMAC-SHA256, `secrets` |
 | Tests | pytest (backend and one browser end-to-end test of the built frontend) |
@@ -130,6 +136,8 @@ flowchart TB
 
   subgraph infra["Infrastructure"]
     security["security"]
+    egress["egress<br/>filtering proxy"]
+    maint["maintenance, throttle, metrics"]
     llmkeys["llm_keys"]
     gateway["llm/<br/>gateway, limiter, ledger, providers"]
     store["store/<br/>base, local, supabase"]
@@ -158,13 +166,16 @@ flowchart TB
   http --> store
   domain --> store
   agentpkg --> config
+  pipeline --> egress
+  egress --> security
+  auth --> maint
 ```
 
 | Module | Responsibility |
 |---|---|
 | [main.py](../../backend/app/main.py) | App assembly, CORS, static demo shop, worker start-up, `StoreError` to HTTP 503 |
 | [api/](../../backend/app/api/) | Validation, authorization, workspace scoping, audit. Handlers read and write the store; only re-analysis, clusters, profile drafting and key checks call a model directly |
-| [worker.py](../../backend/app/worker.py) | Polls every 2 s, fails stale runs, claims the oldest queued run |
+| [worker.py](../../backend/app/worker.py) | Polls every 2 s, fails stale runs, claims the oldest queued run; also runs as `python -m app.worker` |
 | [pipeline.py](../../backend/app/pipeline.py) | One run end to end: participants, observations, findings, knowledge links, clusters, token ledger, heartbeat |
 | [agent/](../../backend/app/agent/) | Observe, decide, validate, execute, verify, record, for one participant |
 | [findings/](../../backend/app/findings/) | Evidence digest, LLM analysis, merge, screenshot check, Markdown/HTML/CSV rendering |
@@ -173,7 +184,9 @@ flowchart TB
 | [behaviour/](../../backend/app/behaviour/) | Digital twins: versions, deterministic observations and metrics, prompt context, evolution, comparison |
 | [llm/](../../backend/app/llm/) | The only path to a model: routing, limits, fallback, validation, token budget |
 | [store/](../../backend/app/store/) | `Store` protocol with local and Supabase implementations |
-| [security.py](../../backend/app/security.py) | Passwords, tokens, signed links, secret encryption, target URL checks |
+| [security.py](../../backend/app/security.py) | Passwords, tokens, signed links, secret encryption, target URL checks, site confinement |
+| [egress.py](../../backend/app/egress.py) | The only way out of the participant's browser on external sites: a forward proxy that resolves hosts itself and refuses non-public addresses |
+| [throttle.py](../../backend/app/throttle.py), [maintenance.py](../../backend/app/maintenance.py), [metrics.py](../../backend/app/metrics.py) | Attempt counters kept in the store; expiry, retention and deletion; request and run figures |
 
 ## 5. Frontend architecture
 
@@ -212,13 +225,15 @@ flowchart TB
 | Aspect | Behaviour |
 |---|---|
 | Isolation | One Chromium per run, one browser context per participant |
-| Concurrency | `MAX_CONCURRENT_PERSONAS` (default 1); runs are strictly one at a time |
-| Perception | Visible `a, button, input, select, textarea, [role=button], [tabindex]` elements get a numeric `data-pp-id`; first 1,200 characters of page text; messages matching `.err, [role=alert], .error` |
+| Concurrency | `MAX_CONCURRENT_PERSONAS` (default 1); one run per worker loop (`WORKER_CONCURRENCY`, default 1) |
+| Perception | Visible controls (by tag, ARIA role, tab stop, click handler or pointer cursor, inside open shadow roots and in every frame) get a numeric `data-pp-id`; at most `MAX_ELEMENTS` (80), those on screen first; first 1,200 characters of page text; messages from `.err`, `[role=alert]`, `[aria-live=assertive]`, `error`/`invalid` classes and invalid fields |
 | Actions | `click, type, scroll, select, navigate, wait, finish, report_blocker`. The model never writes selectors or code |
-| Persona effects | Viewport, CSS zoom, keyboard-only clicks (focus then Enter), step limit, repeat limit |
-| Evidence | Screenshot before and after each action, timing, visible-feedback delay, control state, focus visibility, redacted network and console events |
+| Persona effects | Viewport, browser zoom (smaller layout viewport with a device scale factor, so the page reflows), keyboard-only operation with real Tab presses (80 at most, trap detection) and keys, step limit, repeat limit |
+| Evidence | Screenshot before and after each action (tried twice, then skipped), timing, visible-feedback delay, control state, focus visibility, redacted network and console events; once per page, axe results and a Tab walk (`A11Y_EVIDENCE`) |
+| Confinement | On external sites the participant stays on the environment's host, its subdomains and its allowed hosts; reaching another ends the session as `abandoned`. All traffic goes through the egress proxy |
 | Success | URL fragment plus optional text, selector or (built-in journeys only) a JavaScript condition |
-| Outcomes | `completed`, `abandoned`, `blocked` are participant results; `error` is a tool failure and is excluded from rates |
+| Outcomes | `completed`, `abandoned`, `blocked` are participant results; `error` is a tool failure and is excluded from rates. A session that ended in `error` after recording steps is still analysed |
+| Time limit and cancel | At `RUN_TIMEOUT_S` unfinished sessions end as `error`, the recorded steps are analysed and the report is marked `partial`. A cancel request is honoured between actions and while findings are written |
 
 ## 7. LLM gateway
 
@@ -232,12 +247,20 @@ Every model call is `gateway.complete(role, Schema, system, prompt, images, chec
 | `groq_gpt_oss_120b` | `openai/gpt-oss-120b` | no | 30 | 8,000 |
 | `groq_gpt_oss_20b` | `openai/gpt-oss-20b` | no | 30 | 8,000 |
 | `gemini_lite_31` | `gemini-3.1-flash-lite` | yes | 10 | 200,000 |
+| `openai_sol` | `gpt-6.2-sol` | yes | 60 | 200,000 |
+| `openai_luna` | `gpt-6-luna` | yes | 60 | 200,000 |
+| `anthropic_opus` | `claude-opus-5-5` | yes | 50 | 200,000 |
+| `anthropic_sonnet` | `claude-sonnet-5-5` | yes | 50 | 200,000 |
+| `anthropic_haiku` | `claude-haiku-5-5` | yes | 50 | 90,000 |
+| `openrouter_gemini` | `google/gemini-3.8-flash` | yes | 60 | 200,000 |
+| `openrouter_qwen` | `qwen/qwen3.8-flash` | yes | 60 | 200,000 |
+| `openrouter_gemma` | `google/gemma-4-31b-it:free` | yes | 20 | 100,000 |
 
 The limits are figures recorded in the file, some of them marked there as guesses. Check them in the provider consoles.
 
 | Role | Used by | Preference order | Task profile |
 |---|---|---|---|
-| `decide` | Agent | gemini_lite, groq_qwen, gemini_lite_31, gpt_oss_120b, gpt_oss_20b | 1 image |
+| `decide` | Agent | the three Gemini and Groq vision models, then OpenAI, Anthropic and OpenRouter, then the two text-only Groq models | 1 image |
 | `analyse` | Findings | same as `decide` | 2 images |
 | `verify` | Screenshot check | gemini_lite, groq_qwen, gemini_lite_31 | 1 image, vision required |
 | `write` | Merge and cluster | gpt_oss_120b, gemini_lite, gpt_oss_20b, gemini_lite_31, groq_qwen | text |
@@ -247,7 +270,8 @@ The limits are figures recorded in the file, some of them marked there as guesse
 
 | Mechanism | Behaviour |
 |---|---|
-| Keys | Workspace keys (encrypted, added in the app) first, then server environment keys |
+| Primary provider | An owner can name one provider for requests with screenshots and one for text-only requests; its models go first and the rest of the chain stays behind it |
+| Keys | Workspace keys (encrypted, added in the app) before server environment keys; free keys take turns, least recently used first |
 | Pacing | Per key and lane: request spacing and a 60 s token window at 80 % of the limit |
 | Fitting | Drops images until the request fits; skips lanes that cannot take it |
 | Validation | JSON, Pydantic schema, optional page-aware check; one repair attempt per lane |
@@ -256,9 +280,8 @@ The limits are figures recorded in the file, some of them marked there as guesse
 | Accounting | Each call is written to the run's `llm_usage` record (last 5 sessions) |
 | Token savings | Stable prompt prefix, 3 recent steps in full, screen notes replacing repeat screenshots, JPEG resize to 768 or 1024 px |
 
-To add an OpenAI-compatible provider, add a lane to `llm.yaml`. For another protocol add an adapter and register it.
-To let users add its keys, also extend `PROVIDERS` in [llm_keys.py](../../backend/app/llm_keys.py) and `NewKey.provider`
-in [api/llm.py](../../backend/app/api/llm.py).
+To add an OpenAI-compatible provider, add lanes to `llm.yaml`. For another protocol add an adapter and register it.
+To let users add its keys and choose it as primary, also extend `PROVIDERS` in [llm_keys.py](../../backend/app/llm_keys.py).
 
 ## 8. Persistence
 
@@ -270,7 +293,9 @@ in [api/llm.py](../../backend/app/api/llm.py).
 | Atomic twin versions | lock | SQL functions `create_twin`, `add_twin_version` |
 | Retries | none | 3 attempts, except the three non-repeatable RPCs |
 | Cache | none | `session`, `user`, `workspace` records for 15 s |
-| Multi-process safe | no | queue and twin versions only; other records are read-modify-write |
+| Uniqueness and concurrency | lock | `create_record` (insert if absent) and `replace_record` (save if the revision is unchanged) for accounts, invitations and workspaces; other records are still read-modify-write |
+| Reads | everything in memory | paged (`SUPABASE_PAGE_SIZE`); workspace, project, status, JSON containment and newest-N filters run in the database |
+| Multi-process safe | no | queue, twin versions, accounts, invitations and workspaces; other records are read-modify-write |
 
 Most business entities are JSON documents in one generic `records` table. See [04-data-model.md](04-data-model.md).
 
@@ -279,17 +304,19 @@ Most business entities are JSON documents in one generic `records` table. See [0
 | Area | Implementation | Known gap |
 |---|---|---|
 | Passwords | scrypt (n=2^14, r=8, p=1), per-user salt | |
-| Sessions | Random 256-bit token, only its SHA-256 stored, 7 days | No revocation on password change (SEC-04) |
+| Sessions | Random 256-bit token, only its SHA-256 stored, 7 days; deleted on logout, all others ended on a password change, expired ones purged | The token lives in the browser's `localStorage`; the content security policy limits what could read it |
 | Authorization | `principal`, `writer`, `owner` dependencies; roles viewer, member, owner | |
-| Tenant isolation | Every record or run is checked against the caller's workspace; foreign ids answer 404 | Server LLM keys are shared (SEC-02) |
+| Tenant isolation | Every record or run is checked against the caller's workspace; foreign ids answer 404. The server's own LLM keys are used only by the workspaces in `SERVER_KEY_WORKSPACES`; sign-up closes after the first account | |
 | Service credential | `X-Run-Token` equals `RUN_TOKEN`: owner of the `default` workspace | |
 | Screenshots | HMAC-signed link, about 1 hour (rounded up to a quarter hour), or normal sign-in | |
-| Stored secrets | Encrypt-then-MAC with an HMAC-SHA256 keystream keyed from `SECRET_KEY`; only masked hints returned | Custom construction; consider a standard AEAD |
-| Target URLs | http/https only, no embedded credentials, all DNS answers public; preflight checks each redirect; route guard in the browser | **The browser guard can be bypassed (SEC-01)** |
-| Telemetry | No headers, cookies or bodies; sensitive query values redacted; password inputs masked | Screenshots and page text go to third-party models (SEC-03) |
+| Stored secrets | Encrypt-then-MAC with an HMAC-SHA256 keystream keyed from `SECRET_KEY`; only masked hints returned | A hand-assembled construction from standard primitives; an AEAD from a library would be easier to audit (needs a new dependency) |
+| Target URLs | http/https only, no embedded credentials, all DNS answers public; preflight checks each redirect; in the browser every connection goes through the egress proxy, which resolves and checks the host and connects to the checked address; service workers blocked; WebRTC UDP disabled | Network egress rules on the host would add a second layer |
+| Telemetry | No headers, cookies or bodies; sensitive query values redacted; password inputs masked | Screenshots and page text go to third-party models; test data is shared with them (the participant never leaves the tested site) |
 | Exports | CSV formula neutralisation; HTML escaping before PDF printing | |
-| Audit | Actor, action, resource, short detail for writes and exports | Sign-in is not logged |
-| Roles on screen vs server | Server enforces | One GET can trigger model work (SEC-07) |
+| Audit | Actor, action, resource, short detail for writes, exports and deletions | Sign-in is not logged |
+| Abuse limits | Failed sign-ins per e-mail and address, per address and per e-mail; sign-ups per address; runs per workspace and per day; all counted in the store | Model rate limits are per process |
+| Response headers | `nosniff`, `X-Frame-Options`, `Referrer-Policy`, a locked-down content security policy, HSTS over https; `/docs` off by default | |
+| Roles on screen vs server | Server enforces | |
 
 Issue ids refer to [06-improvements.md](06-improvements.md).
 
@@ -297,17 +324,26 @@ Issue ids refer to [06-improvements.md](06-improvements.md).
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `GEMINI_API_KEY`, `GROQ_API_KEY` | none | Server LLM keys (or add keys in the app) |
+| `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | none | Server LLM keys (or add keys in the app). Each may hold several keys separated by commas, which take turns; `<NAME>_API_KEYS` also works |
 | `SUPABASE_URL`, `SUPABASE_KEY` | none | Both or neither; the key must be the secret or service-role key |
 | `SECRET_KEY` | random per process | Signs links, encrypts API keys and Jira tokens. Needed for stable links and for saving secrets |
-| `ALLOW_SIGNUP` | `1` | `0`: invitation codes only |
+| `ALLOW_SIGNUP` | unset | Unset: open until the first account exists. `1`: always open. `0`: invitation codes only |
+| `BOOTSTRAP_CODE` | none | If set, the first account must enter it |
+| `SERVER_KEY_WORKSPACES` | `default` | Workspaces that may use the server's own LLM keys (`*` for all) |
+| `TRUST_PROXY` | off | `1` behind a trusted proxy: the client address is the last `X-Forwarded-For` entry |
+| `MAX_RUNS_PER_DAY`, `MAX_ACTIVE_RUNS_TOTAL` | 40, 10 | Per workspace in 24 hours; waiting or running on the server |
+| `RETENTION_DAYS` | 0 | Delete finished runs older than this; 0 keeps everything |
+| `WORKER_CONCURRENCY` | 1 | Worker loops in this process |
+| `ANALYSE_CONCURRENCY`, `MAX_ELEMENTS`, `A11Y_EVIDENCE` | 2, 80, 1 | Model calls at once while writing findings; controls listed per page; accessibility evidence |
+| `SUPABASE_PAGE_SIZE` | 1000 | Rows per request; set it to the project's "Max rows" if lower |
+| `EXPOSE_API_DOCS`, `APP_URL` | off, none | Serve `/docs`; frontend address for report links |
 | `ALLOW_PRIVATE_TARGETS` | off | Local development only |
 | `RUN_TOKEN` | none | Service credential |
 | `CORS_ORIGINS` | the two localhost:5173 origins | Allowed frontend origins |
-| `CORS_ORIGIN_REGEX` | none | Not in `.env.example` |
+| `CORS_ORIGIN_REGEX` | none | Allowed origins as a regular expression |
 | `PORT` | 8000 (Docker 10000) | Also used to build the demo shop URL |
-| `SHOP_BASE_URL` | local `/shop` | Not in `.env.example` |
-| `RUNS_DIR` | `backend/runs` | Local store folder. Not in `.env.example` |
+| `SHOP_BASE_URL` | local `/shop` | Demo shop address; needed by a worker that runs apart from the API |
+| `RUNS_DIR` | `backend/runs` | Local store folder |
 | `WORKER_ENABLED` | `1` | `0`: this process does not claim runs |
 | `MAX_CONCURRENT_PERSONAS` | 1 | Participants in parallel |
 | `STEP_TIMEOUT_MS` | 8000 | Per browser action |
@@ -325,7 +361,8 @@ Issue ids refer to [06-improvements.md](06-improvements.md).
 
 | Limit | Value |
 |---|---|
-| Active runs (queued, running, analyzing), **all workspaces together** | 3 |
+| Active runs (queued, running, analyzing) | 3 per workspace, 10 on the server |
+| Runs started per workspace in 24 hours | 40 |
 | Participants per run | 1 to 8 |
 | Steps per participant | the lower of persona and journey limits, at most 60 |
 | Worker poll, heartbeat, stale-run timeout | 2 s, 30 s, 300 s |
@@ -335,14 +372,14 @@ Issue ids refer to [06-improvements.md](06-improvements.md).
 | Findings per analysis, keyframes, evidence per finding, participants checked | 12, 2, 6, 3 |
 | History patterns stored per twin context, shown per decision | 8, 5 |
 | Dashboard findings, analytics runs, "All findings" runs | 25, 50, 25 newest |
-| Failed sign-ins per email | 5 in 5 minutes |
+| Failed sign-ins | 5 in 5 minutes per e-mail and address; 30 per address; 60 an hour per e-mail. Sign-ups: 10 an hour per address |
 | API keys per provider and workspace | 10 |
 | Environments per application | 1 to 6 |
 | Frontend request timeout | 90 s |
 
 ## 12. Design decisions that shape the code
 
-From [decision.md](../../decision.md) (94 entries):
+From [decision.md](../../decision.md) (113 entries):
 
 | Decision | Consequence |
 |---|---|

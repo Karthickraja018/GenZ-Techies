@@ -4,8 +4,9 @@ import { get, post, stored, whenSignedOut } from "./api";
 export interface Me {
   user: { id: string; email: string; name: string };
   workspaces: { id: string; name: string; role: "owner" | "member" | "viewer" }[];
-  workspace_id: string;
-  role: "owner" | "member" | "viewer";
+  /** Null when the person belongs to no workspace (for instance after being removed from their only one). */
+  workspace_id: string | null;
+  role: "owner" | "member" | "viewer" | null;
 }
 
 interface Session {
@@ -57,7 +58,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     me,
     checking,
     ended,
-    canWrite: !!me && me.role !== "viewer",
+    canWrite: !!me?.role && me.role !== "viewer",
     isOwner: me?.role === "owner",
     signIn: async (token) => {
       stored.set("session", token);

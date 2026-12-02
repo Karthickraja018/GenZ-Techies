@@ -23,8 +23,8 @@ class OfflineGateway(Gateway):
     def keys_for(self, lane):
         return [ApiKey("offline-test-key", "test double")]
 
-    def available(self, role):
-        return [] if role == "persona" else super().available(role)
+    def available(self, role, images=None):
+        return [] if role == "persona" else super().available(role, images)
 
     async def complete(self, role, schema, system, prompt, **kwargs):
         return await self.fake.complete(role, schema, system, prompt, **kwargs)

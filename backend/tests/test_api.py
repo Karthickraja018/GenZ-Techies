@@ -91,14 +91,17 @@ def test_twin_management(api):
     assert {"first_time", "impatient", "low_vision"} <= {t["id"] for t in api.get("/api/twins").json()}
     body = {"id": "custom", "profile": {"name": "Custom", "goals": {"primary": "buy"}}}
     assert api.post("/api/twins", json=body, headers=NO_AUTH).status_code == 401
-    assert api.post("/api/twins", json=body, headers=AUTH).status_code == 201
+    created = api.post("/api/twins", json=body, headers=AUTH)
+    assert created.status_code == 201
+    custom = created.json()["id"]  # a requested id is combined with the workspace, so it is not simply "custom"
+    assert custom != "custom" and custom.startswith("twin_")
     assert api.post("/api/twins", json=body, headers=AUTH).status_code == 409
     assert api.post("/api/twins", json={"profile": {"name": "x"}}, headers=AUTH).status_code == 422
-    assert api.get("/api/twins/custom").json()["current_version"] == 1
-    assert len(api.get("/api/twins/custom/versions").json()) == 1
-    assert api.get("/api/twins/custom/history").json() == api.get("/api/twins/custom/metrics").json() == []
+    assert api.get(f"/api/twins/{custom}").json()["current_version"] == 1
+    assert len(api.get(f"/api/twins/{custom}/versions").json()) == 1
+    assert api.get(f"/api/twins/{custom}/history").json() == api.get(f"/api/twins/{custom}/metrics").json() == []
     assert api.get("/api/twins/nobody").status_code == 404
-    for bad in ({"twins": ["nobody"]}, {"twins": ["custom"], "personas": ["first_time"]}, {"twins": ["../x"]}):
+    for bad in ({"twins": ["nobody"]}, {"twins": [custom], "personas": ["first_time"]}, {"twins": ["../x"]}):
         assert api.post("/api/runs", json={**bad}, headers=AUTH).status_code == 400, bad
 
 

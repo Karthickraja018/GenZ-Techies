@@ -15,6 +15,8 @@ from playwright.async_api import async_playwright
 
 from . import aggregate, config, findings, knowledge, llm_keys, security
 from .agent.agent import run_persona
+from .egress import EgressProxy
+from .findings.digest import usable_events
 from .agent.deciders import LLMDecider
 from .llm import ledger as ledgers
 from .behaviour import memory
@@ -22,6 +24,10 @@ from .store import Store
 
 log = logging.getLogger("pipeline")
 BROWSER_ARGS = ["--disable-dev-shm-usage", "--disable-gpu"]  # small containers
+# Never let the browser open a direct UDP route around the egress proxy (WebRTC).
+EGRESS_ARGS = ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+               "--webrtc-ip-handling-policy=disable_non_proxied_udp"]
+CANCEL_POLL_S = 2.0
 HEARTBEAT_S = 30
 SUMMARY_KEYS = ("persona", "journey", "outcome", "reason", "steps", "duration_s")
 
@@ -48,60 +54,119 @@ async def _ground_truth(base_url: str, session: str) -> dict | None:
         return None
 
 
-async def _run_personas(store, run, personas, journey, decider, base_url, external: bool) -> list[dict]:
+async def _run_personas(store, run, personas, journey, decider, base_url, external: bool,
+                        allowed_hosts: list[str] | None = None) -> list[dict]:
+    """Every participant's result. A failure of one participant (storage, browser) never discards the others."""
     run_id = run["id"]
     # one persona at a time by default: the Render free plan has 512 MB of RAM
     slots = asyncio.Semaphore(max(1, int(os.environ.get("MAX_CONCURRENT_PERSONAS", "1"))))
     guard = security.HostGuard() if external else None
+    sites = security.site_hosts(base_url, allowed_hosts) if external else None
+    # External sites are reached through the egress proxy, which refuses non-public addresses on every connection
+    # (redirects, scripts and WebSockets included). Only a local demo may switch it off, with ALLOW_PRIVATE_TARGETS.
+    egress = await EgressProxy().start() if external and not security.private_targets_allowed() else None
 
     async def cancelled() -> bool:
         current = await store.get_run(run_id)
         return bool(current and current.get("cancel_requested"))
 
-    async with async_playwright() as p:
-        browser = await p.chromium.launch(args=BROWSER_ARGS)
+    async def session_of(browser, persona) -> dict:
+        pid = persona["id"]
+        base = {"persona": pid, "journey": journey["id"], "snapshot": persona,
+                "outcome": None, "reason": "", "steps": 0, "duration_s": 0}
+        if await cancelled():
+            result = {**base, "outcome": "error", "reason": "run cancelled before this participant started",
+                      "events": []}
+            await store.save_persona_run(run_id, result)
+            return result
+        await store.save_persona_run(run_id, base)
 
-        async def one(persona):
-            async with slots:
-                pid = persona["id"]
-                base = {"persona": pid, "journey": journey["id"], "snapshot": persona,
-                        "outcome": None, "reason": "", "steps": 0, "duration_s": 0}
-                if await cancelled():
-                    result = {**base, "outcome": "error", "reason": "run cancelled before this participant started",
-                              "events": []}
-                    await store.save_persona_run(run_id, result)
-                    return result
-                await store.save_persona_run(run_id, base)
+        async def save_shot(name, data):
+            await store.save_screenshot(run_id, pid, name, data)
 
-                async def save_shot(name, data):
-                    await store.save_screenshot(run_id, pid, name, data)
+        async def on_step(event):
+            await store.add_step(run_id, pid, event)
 
-                async def on_step(event):
-                    await store.add_step(run_id, pid, event)
+        session = f"{run_id}.{pid}"
+        options = {"should_stop": cancelled}
+        if guard:
+            options["guard"] = guard.allows
+            options["allowed_hosts"] = sites
+        else:
+            options["headers"] = {"X-PP-Session": session}  # only ever sent to our own demo shop
+        result = await run_persona(browser, persona, journey, decider, base_url, save_shot, on_step, options=options)
+        blocked = [*(guard.blocked if guard else []), *(egress.blocked if egress else [])]
+        if blocked:
+            result["blocked_requests"] = blocked[:20]
+        if not external:
+            result["ground_truth"] = await _ground_truth(base_url, session)
+        await store.save_persona_run(run_id, {**base, **result})
+        return result
 
-                session = f"{run_id}.{pid}"
-                options = {"should_stop": cancelled}
-                if guard:
-                    options["guard"] = guard.allows
-                else:
-                    options["headers"] = {"X-PP-Session": session}  # only ever sent to our own demo shop
-                result = await run_persona(browser, persona, journey, decider, base_url, save_shot, on_step,
-                                           options=options)
-                if guard and guard.blocked:
-                    result["blocked_requests"] = guard.blocked[:20]
-                if not external:
-                    result["ground_truth"] = await _ground_truth(base_url, session)
-                await store.save_persona_run(run_id, {**base, **result})
-                return result
+    async def one(browser, persona) -> dict:
+        async with slots:
+            try:
+                return await session_of(browser, persona)
+            except Exception as e:  # e.g. a storage error: this participant ends as an error, the others go on
+                log.exception("participant %s failed", persona["id"])
+                failed = {"persona": persona["id"], "journey": journey["id"], "snapshot": persona, "outcome": "error",
+                          "reason": f"{type(e).__name__}: {e}"[:300], "steps": 0, "duration_s": 0, "events": []}
+                try:
+                    await store.save_persona_run(run_id, failed)
+                except Exception:
+                    log.exception("could not record the failure of participant %s", persona["id"])
+                return failed
 
-        try:
-            done = await asyncio.gather(*(one(x) for x in personas), return_exceptions=True)
-        finally:
-            await browser.close()
-    for item in done:
-        if isinstance(item, BaseException):
-            raise item
-    return done
+    try:
+        async with async_playwright() as p:
+            launch: dict = {"args": BROWSER_ARGS}
+            if egress:
+                launch = {"args": [*BROWSER_ARGS, *EGRESS_ARGS],
+                          "proxy": {"server": egress.url, "bypass": "<-loopback>"}}  # loopback goes through it too
+            browser = await p.chromium.launch(**launch)
+            try:
+                return list(await asyncio.gather(*(one(browser, x) for x in personas)))
+            finally:
+                await browser.close()
+    finally:
+        if egress:
+            await egress.close()
+
+
+class RunCancelled(Exception):
+    """The user cancelled while the run was being analysed."""
+
+
+async def _until_cancelled(store: Store, run_id: str, work):
+    """Await `work`, but stop it within CANCEL_POLL_S of a cancel request. Evidence recorded so far is kept."""
+    task = asyncio.ensure_future(work)
+    try:
+        while True:
+            done, _ = await asyncio.wait({task}, timeout=CANCEL_POLL_S)
+            if done:
+                return task.result()
+            if (await store.get_run(run_id) or {}).get("cancel_requested"):
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                raise RunCancelled()
+    except asyncio.CancelledError:
+        task.cancel()
+        raise
+
+
+async def _stopped_results(store: Store, run_id: str, personas: list[dict], journey: dict, reason: str) -> list[dict]:
+    """After the run time limit: what each participant recorded so far. Unfinished sessions end as errors,
+    which are never findings, but the steps they did take are still evidence."""
+    stored = {p["persona"]: p for p in await store.get_persona_runs(run_id)}
+    results = []
+    for persona in personas:
+        row = stored.get(persona["id"]) or {"persona": persona["id"], "journey": journey["id"], "snapshot": persona,
+                                            "outcome": None, "reason": "", "steps": 0, "duration_s": 0, "events": []}
+        if not row.get("outcome"):
+            row = {**row, "outcome": "error", "reason": reason, "steps": len(row.get("events", []))}
+            await store.save_persona_run(run_id, row)
+        results.append(row)
+    return results
 
 
 def journey_of(req: dict) -> dict:
@@ -119,8 +184,9 @@ def participants(req: dict) -> list[dict]:
     return [{**p, "briefing": brief} if brief and brief.get("text") else p for p in personas]
 
 
-async def analyse_and_save(store: Store, run: dict, results: list[dict], llm) -> dict:
-    """Findings, knowledge links and clusters for a finished run. Raises FindingsError when nothing was analysed."""
+async def analyse_and_save(store: Store, run: dict, results: list[dict], llm, partial: str | None = None) -> dict:
+    """Findings, knowledge links and clusters for a finished run. Raises FindingsError when nothing was analysed.
+    `partial` says why the evidence is incomplete; it is written into the report."""
     run_id = run["id"]
     try:
         earlier = await knowledge.earlier_issues(store, run)
@@ -133,8 +199,11 @@ async def analyse_and_save(store: Store, run: dict, results: list[dict], llm) ->
 
     people = {p["id"]: p for p in participants(run["request"])}
     report = await findings.build(results, journey_of(run["request"]), llm, people, earlier, load_shot)
+    if partial:
+        report["partial"] = partial
+        report["warnings"] = [partial, *report.get("warnings", [])]
     try:
-        report["knowledge"] = await knowledge.link_findings(store, run, report)
+        report["knowledge"] = await knowledge.link_findings(store, run, report, results)
     except Exception:
         log.exception("knowledge linking failed for run %s", run_id)
     await store.save_report(run_id, report)
@@ -175,25 +244,40 @@ async def _execute(store: Store, run: dict, gateway, base_url: str, ledger) -> N
         personas = participants(req)
         llm = await llm_keys.gateway_for(store, gateway, req.get("workspace_id") or "default")
         decider = LLMDecider(llm)
-        results = await asyncio.wait_for(
-            _run_personas(store, run, personas, journey, decider, target["base_url"] if target else base_url,
-                          external=bool(target)),
-            timeout=float(os.environ.get("RUN_TIMEOUT_S", "1800")))
+        limit = float(os.environ.get("RUN_TIMEOUT_S", "1800"))
+        partial = None
+        try:
+            results = await asyncio.wait_for(
+                _run_personas(store, run, personas, journey, decider, target["base_url"] if target else base_url,
+                              external=bool(target), allowed_hosts=(target or {}).get("allowed_hosts")),
+                timeout=limit)
+        except asyncio.TimeoutError:  # keep what was recorded and analyse it, marked as incomplete
+            partial = (f"The run time limit ({int(limit)} s) was reached. Sessions still in progress were stopped, "
+                       "so these findings come from incomplete evidence.")
+            results = await _stopped_results(store, run_id, personas, journey, "run time limit reached")
         summary = [{k: r[k] for k in SUMMARY_KEYS} for r in results]
         if (await store.get_run(run_id) or {}).get("cancel_requested"):
             await store.update_run(run_id, status="cancelled", summary=summary, finished_at=time.time())
             return
         await store.update_run(run_id, status="analyzing", summary=summary, heartbeat_at=time.time())
 
-        if all(r["outcome"] == "error" for r in results):
+        # sessions that ended in a tool error but recorded real steps (a time limit, a lost model) are still evidence
+        if all(r["outcome"] == "error" for r in results) and not any(usable_events(r) for r in results):
             raise RuntimeError(f"every persona hit an error, e.g. {results[0]['reason']}")
         if req.get("twin_snapshots"):
             try:  # learning from a run must never make the run itself fail
                 await memory.record_run(store, run, results, journey)
             except Exception:
                 log.exception("behaviour processing failed for run %s", run_id)
-        report = await analyse_and_save(store, {**run, "summary": summary}, results, llm)
+        report = await _until_cancelled(store, run_id,
+                                        analyse_and_save(store, {**run, "summary": summary}, results, llm, partial))
         await store.update_run(run_id, status="done", finding_count=report["total_findings"], finished_at=time.time())
+    except RunCancelled:  # asked for while the findings were being written: keep the evidence, write no report
+        log.info("run %s cancelled during analysis", run_id)
+        try:
+            await store.update_run(run_id, status="cancelled", finished_at=time.time())
+        except Exception:
+            log.exception("could not record the cancellation of run %s", run_id)
     except Exception as e:
         log.exception("run %s failed", run_id)
         try:

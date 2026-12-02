@@ -41,8 +41,13 @@ export interface LlmProvider {
   key_env: string;
   key_url: string;
   limit_scope: string;
+  billing: string;
+  vision: boolean; // has a model that reads screenshots
   keys: LlmKey[];
 }
+
+/** Requests that carry a screenshot, and requests without one. */
+export type LlmKind = "image" | "text";
 
 export interface LlmModel {
   lane: string;
@@ -59,6 +64,10 @@ export interface LlmSetup {
   can_store: boolean;
   providers: LlmProvider[];
   models: LlmModel[];
+  /** The primary provider per kind of request; null: no preference. */
+  routing: Record<LlmKind, string | null>;
+  /** Lane names in the order tried, keyed by primary provider id or "default". */
+  routes: Record<LlmKind, Record<string, string[]>>;
 }
 
 export interface LlmKeyCheck {
@@ -149,6 +158,21 @@ export interface Step {
   llm?: { lane: string; model?: string; tokens?: number | null; history_patterns?: number };
   saw_image?: boolean;
   focus?: { visible: boolean; tag: string; name: string } | null;
+  /** "unreachable": a keyboard-only participant could not move focus to the control with Tab. */
+  keyboard?: string;
+  tab_presses?: number;
+  mouse_only_control?: boolean;
+  left_site?: string;
+  a11y?: {
+    axe?: string[];
+    tab_walk?: {
+      tab_stops_reached: number;
+      controls_listed: number;
+      no_visible_focus_indicator: string[];
+      keyboard_trap: boolean;
+      not_reachable_by_tab: string[];
+    };
+  };
   screenshot?: string;
   screenshot_url?: string;
   screenshot_after_url?: string;
@@ -191,6 +215,8 @@ export interface Finding {
     removed_participants?: string[];
     by_participant?: Record<string, { verdict: string; reason: string; step: number }>;
   };
+  /** The Jira issue this finding was exported to, if any. */
+  jira?: { key: string; url: string };
   priority: number;
   priority_band: Band;
   review_status: ReviewStatus;
@@ -386,6 +412,8 @@ export interface ObservationBrief {
 }
 
 export interface Analytics {
+  /** Builds and versions of finished runs, for the version filter. */
+  versions: string[];
   runs_counted: number;
   persona_runs: number;
   personas: string[];
@@ -458,6 +486,8 @@ export interface Environment {
   id: string;
   name: string;
   base_url: string;
+  /** Other hosts the participant may visit; leaving the site and these ends the session. */
+  allowed_hosts?: string[];
 }
 
 export interface Application {

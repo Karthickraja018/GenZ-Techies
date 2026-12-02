@@ -38,7 +38,7 @@ parameters and request bodies; response bodies are not typed in the code, so the
 | 404 | Not found in this workspace |
 | 409 | Conflict: duplicate, wrong state, or version changed |
 | 422 | Invalid fields |
-| 429 | Too many active runs or failed sign-ins |
+| 429 | Too many active runs, the daily run limit, or too many failed sign-ins or sign-ups (`Retry-After` says when to try again) |
 | 502 / 503 | Model reply unusable / storage or model unavailable |
 
 Every `any`, `writer` and `owner` endpoint can return 401 and 403; these are not repeated below.
@@ -66,12 +66,15 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8000/api/runs/$RUN_ID/fi
 | `GET /healthz` | public | `{"ok": true}` |
 | `GET /api/status` | public | Health and server settings, no secrets |
 | `GET /screenshots/{run_id}/{persona_id}/{name}` | signed link or any | JPEG. Query `exp`, `sig`; without a valid signature, normal sign-in and ownership. `404` |
+| `GET /api/metrics` | operator | Query `format` = `json` (default) or `prometheus`. Requests by method and status class, latency, uptime, runs by state, queue depth, worker age. Only the service token or an owner of the `default` workspace; `403` otherwise |
 | `POST /demo-api/orders` | public | Demo shop order. Header `X-PP-Session`; body `{items?, delay_ms? (max 5000), idempotency_key?}`; returns `{order_id, repeat}` |
 | `GET /demo-api/orders` | public | Query `session`; returns `{session, count, order_ids}` |
 
-`GET /api/status` returns `store`, `store_health {ok, error?}`, `llm_lanes[] {name, model, rpm, vision}` (server keys
-only), `token_required`, `auth {signup}`, `worker_enabled`, `worker_last_poll_s`, `shop_versions`,
-`max_active_runs`, `token_budget`, `limits {...}`, `browser {...}`,
+`/docs` and `/openapi.json` are served only when `EXPOSE_API_DOCS=1`.
+
+`GET /api/status` returns `store`, `store_health {ok, error?, missing?[]}` (`missing` names an SQL migration that was not run), `llm_lanes[] {name, model, rpm, vision}` (server keys
+only), `token_required`, `auth {signup}` (true while a person may register without an invitation), `worker_enabled`, `worker_last_poll_s`, `shop_versions`,
+`max_active_runs`, `max_runs_per_day`, `token_budget`, `limits {...}`, `browser {...}`,
 `external_targets {private_addresses_allowed}`, `secret_key_configured`.
 
 ## 3. Authentication
@@ -80,9 +83,10 @@ only), `token_required`, `auth {signup}`, `worker_enabled`, `worker_last_poll_s`
 |---|---|---|---|
 | `POST /api/auth/register` | public | Create account | 201 session |
 | `POST /api/auth/login` | public | Sign in | 200 session |
-| `POST /api/auth/logout` | public (uses bearer) | End this session | 204 |
+| `POST /api/auth/logout` | public (uses bearer) | End this session (the session is deleted) | 204 |
 | `GET /api/auth/me` | any | Current user | 200 |
-| `PATCH /api/auth/me` | any | Change name or password | 200 |
+| `PATCH /api/auth/me` | any | Change name or password; a new password ends every other session | 200 |
+| `DELETE /api/auth/me` | any | Delete the account (body `{current_password}`) | 204 |
 
 | Body | Fields |
 |---|---|
@@ -98,21 +102,30 @@ Session response:
  "workspaces": [{"id": "default", "name": "QA's workspace", "role": "owner"}]}
 ```
 
-`me` returns `user`, `workspaces` and, on GET, `workspace_id` and `role`.
-Errors: register `400` bad invitation, `403` sign-up closed, `409` email exists. Login `401`, `429` after 5 failures
-in 5 minutes. Edit `400` wrong current password or service token.
+`me` returns `user`, `workspaces` and, on GET, `workspace_id` and `role`. Both are `null` for a person who belongs to no
+workspace (removed from their only one): they can still sign in and then create or join one. A stale `X-Workspace`
+header is ignored by `me`.
+
+Sign-up is open to anyone only while no account exists, unless the operator sets `ALLOW_SIGNUP=1`; with `BOOTSTRAP_CODE`
+set, the first account must send it as `invite_code`.
+
+Errors: register `400` bad invitation, `403` sign-up closed or wrong setup code, `409` email exists, `429` after 10
+sign-ups an hour from one address. Login `401`; `429` after 5 failures in 5 minutes for the same e-mail and address, 30
+from one address, or 60 an hour for one e-mail. Edit `400` wrong current password or service token. Delete `400`
+wrong password, `409` the person is the only owner of a workspace that has other members.
 
 ## 4. Workspaces and audit
 
 | Method and path | Role | Body or query | Returns | Errors |
 |---|---|---|---|---|
-| `POST /api/workspaces` | any | `{name}` (1 to 80) | 201 `{id, name, role}` | 400 service token |
+| `POST /api/workspaces` | any (no workspace needed) | `{name}` (1 to 80) | 201 `{id, name, role}` | 400 service token |
 | `GET /api/workspaces/current` | any | | `{id, name, role, created_at, members[], invites[]}` | |
 | `PATCH /api/workspaces/current` | owner | `{name}` | `{id, name}` | |
 | `POST /api/workspaces/current/invites` | owner | `{role?}` (default `member`) | 201 `{code, role, expires_at}`; code shown once | |
-| `POST /api/workspaces/join` | any | query `code` | `{id, name, role}` | 400 invalid, 409 already a member |
+| `POST /api/workspaces/join` | any (no workspace needed) | `{code}` (the code is in the body, not the URL) | `{id, name, role}` | 400 invalid, 409 already a member |
 | `PATCH /api/workspaces/current/members/{user_id}` | owner | `{role}` | `{user_id, role}` | 404, 400 last owner |
 | `DELETE /api/workspaces/current/members/{user_id}` | owner | | 204 | 404, 400 last owner |
+| `DELETE /api/workspaces/current` | owner | query `confirm` = the workspace's name | 204; removes every run, screenshot, project, journey, note, key and twin of the workspace | 400 wrong name, 409 a run is in progress |
 | `GET /api/audit` | any | `limit` 1 to 500 (200) | newest first: `{id, created_at, workspace_id, actor, action, resource, detail}` | |
 
 ## 5. Projects
@@ -123,6 +136,7 @@ in 5 minutes. Edit `400` wrong current password or service token.
 | `POST /api/projects` | writer | `{name (1-80), description? (600), client_label? (80)}` | 201 project | 409 duplicate name |
 | `GET /api/projects/{project_id}` | any | | project | 404 |
 | `PATCH /api/projects/{project_id}` | writer | any of `name, description, client_label, archived` | project | 400 nothing, 404, 409 |
+| `DELETE /api/projects/{project_id}` | owner | query `delete_runs` (default false) | 204; removes the project and its notes | 404, 409 it has runs (send `delete_runs=true`) or one is in progress |
 
 Project: `{id, workspace_id, name, description, client_label, archived, created_at, updated_at, run_count, last_run_at}`.
 
@@ -138,11 +152,14 @@ Project: `{id, workspace_id, name, description, client_label, archived, created_
 
 ```json
 {"name": "Store", "project_id": null, "description": "",
- "environments": [{"name": "Staging", "base_url": "https://staging.example.com"}]}
+ "environments": [{"name": "Staging", "base_url": "https://staging.example.com",
+                   "allowed_hosts": ["login.example.com"]}]}
 ```
 
-`environments`: 1 to 6; `name` 1 to 40; `base_url` http or https, no credentials. The environment `id` is the
-lower-cased name with spaces replaced by `-`.
+`environments`: 1 to 6; `name` 1 to 40; `base_url` http or https, no credentials; `allowed_hosts` (up to 10 host names,
+optional). The environment `id` is generated (`env_...`) and stays when an environment keeps its name on edit. A run
+may visit the environment's host, its subdomains and the allowed hosts; the session ends as `abandoned` when a page on
+any other host is reached.
 Preflight: `{ok, url, status?, ms?, content_type?, reason?}`; it answers `200` even when the site is unreachable.
 
 ## 7. Journeys and personas
@@ -166,7 +183,7 @@ Preflight: `{ok, url, status?, ms?, content_type?, reason?}`; it answers `200` e
 | `success` | `{url_contains (required), text_contains?, selector?}` |
 | `test_data` | up to 12 strings (key ≤40, value ≤200); sent to the model |
 | `max_steps` | 1 to 60 (30) |
-| `expected_max_pages` | 1 to 50; stored but not used (BUG-07) |
+| `expected_max_pages` | 1 to 50; the analysis is told how many pages a participant visited against this |
 | `reference_actions` | 1 to 100; used for task efficiency |
 | `direct_path` | up to 30 page names; used for exploration metrics |
 
@@ -179,11 +196,13 @@ Built-in journeys: `register` and `buy` (`application_id` `demo-shop`).
 | `POST /api/runs` | writer | see below | 202 `{run_id, status}` | 400, 404, 422, 429 |
 | `GET /api/runs` | any | `project_id` | newest first; 50, or up to 1,000 with a project | |
 | `GET /api/runs/{run_id}` | any | | run, with live participant summary | 404 |
-| `POST /api/runs/{run_id}/cancel` | writer | | `{run_id, cancel_requested}` | 404, 409 already finished |
+| `POST /api/runs/{run_id}/cancel` | writer | | `{run_id, cancel_requested}`; honoured while participants run and while findings are written | 404, 409 already finished |
+| `DELETE /api/runs/{run_id}` | owner | | 204; removes evidence, screenshots, findings, reviews, clusters | 404, 409 still in progress |
 | `GET /api/runs/{run_id}/briefing` | any | | `{status, items[], text, chars?, candidates?}` | 404 |
 | `GET /api/runs/{run_id}/llm-usage` | any | | `{sessions[], screen_notes}` | 404 |
 | `GET /api/runs/{run_id}/metrics` | any | | see section 10 | 404 |
-| `POST /api/runs/{run_id}/reanalyse` | writer | | report without `findings` and `discarded` | 409 not done or reviewed, 503 |
+| `POST /api/runs/{run_id}/reanalyse` | writer | | 202 `{run_id, status: "running"}`; a background job | 404, 409 not done, reviewed, or already running |
+| `GET /api/runs/{run_id}/reanalysis` | any | | `{status: idle|running|done|failed, started_at?, finished_at?, total_findings?, error?, by?}` | 404 |
 
 | `POST /api/runs` field | Default | Rules |
 |---|---|---|
@@ -195,6 +214,7 @@ Built-in journeys: `register` and `buy` (`application_id` `demo-shop`).
 | `project_id` | none | not archived |
 | `application_id`, `environment_id` | none | required for custom journeys |
 
+`429`: this workspace has 3 runs waiting or running, has started 40 in 24 hours, or the server has 10 (`MAX_ACTIVE_RUNS_TOTAL`).
 `400` covers: unknown or repeated participants, inactive journey, archived project or application, no model key,
 journey and application mismatch, failed preflight.
 
@@ -229,10 +249,10 @@ screen in the app.
 |---|---|---|---|---|
 | `GET /api/runs/{run_id}/findings` | any | `min_priority`, `status` | report with review state and screenshot links | 404 no report yet |
 | `GET /api/findings` | any | `project_id`, `status`, `band` | findings of the 25 newest done runs | |
-| `PATCH /api/runs/{run_id}/findings/{finding_id}/review` | writer | `{status, comment? (1000), reviewer? (60)}` | `{status, comment, reviewer, reviewer_id, at, history[]}` | 404, 422 rejection without comment |
+| `PATCH /api/runs/{run_id}/findings/{finding_id}/review` | writer | `{status, comment? (1000), reviewer?}` (`reviewer` is ignored: the signed-in person's name is recorded) | `{status, comment, reviewer, reviewer_id, at, history[]}` | 404, 422 rejection without comment |
 | `GET /api/runs/{run_id}/metrics` | any | | `{personas, journey_completion_rate, total_findings, by_band, reviewed, finding_acceptance_rate, evidence_backed_pct}` | 404 |
-| `GET /api/runs/{run_id}/report` | any | | Markdown | 404 |
-| `GET /api/runs/{run_id}/report.pdf` | any | | PDF (attachment) | 404 |
+| `GET /api/runs/{run_id}/report` | any | | Markdown. Evidence links open the replay at the caller's `Origin` (or `APP_URL`); without either they are plain text | 404 |
+| `GET /api/runs/{run_id}/report.pdf` | any | | PDF (attachment) with a small screenshot under each finding | 404 |
 | `GET /api/runs/{run_id}/findings.csv` | any | | CSV (attachment) | 404 |
 
 `status` is `accepted`, `rejected` or `pending`. Percentages in `metrics` are whole numbers from 0 to 100.
@@ -249,14 +269,18 @@ One finding:
  "verification": {"verdict": "kept", "reason": "...", "step": 3},
  "evidence": [{"persona": "first_time", "step": 3, "url": "product.html",
                "screenshot": "first_time/step_03_after.jpg", "screenshot_url": "/screenshots/...?exp=...&sig=..."}],
- "review_status": "pending", "review_comment": "", "reviewer": null, "reviewed_at": null, "review_history": []}
+ "review_status": "pending", "review_comment": "", "reviewer": null, "reviewed_at": null, "review_history": [],
+ "jira": {"key": "SHOP-12", "url": "https://team.atlassian.net/browse/SHOP-12"}}
 ```
+
+`jira` appears once the finding was exported. A report whose participants were stopped by the run time limit has
+`partial` (the reason) and the same text first in `warnings`.
 
 ## 11. Issue clusters
 
 | Method and path | Role | Body or query | Returns | Errors |
 |---|---|---|---|---|
-| `GET /api/runs/{run_id}/issue-clusters` | any | | aggregation with reviewed clusters; builds it if missing | 404, 409, 503 |
+| `GET /api/runs/{run_id}/issue-clusters` | any | | aggregation with reviewed clusters. Built after every run; a missing one is built here for writers, while a viewer gets `409` | 404, 409, 503 |
 | `POST /api/runs/{run_id}/aggregate` | writer | `force` | aggregation summary, `clusters` as a count, `reused` | 409, 503 |
 | `GET /api/issue-clusters/{cluster_id}` | any | | cluster, member findings, aggregation info | 404 |
 | `PATCH /api/issue-clusters/{cluster_id}/review` | writer | see below | cluster | 400, 404, 422 |
@@ -275,9 +299,10 @@ review_status, review_history, removed_members?}`.
 |---|---|---|---|---|
 | `GET /api/integrations/jira` | any | | `{configured}` plus settings with masked token | |
 | `PUT /api/integrations/jira` | owner | `{base_url (https), email, project_key (A-Z0-9_), issue_type? ("Bug"), api_token?}` | settings | 400 |
-| `POST /api/runs/{run_id}/jira` | writer | `{finding_ids[]}` (1 to 25, all accepted) | `{results[] {finding_id, ok, key?, url?, error?}, created, failed}` | 400, 404 |
+| `POST /api/runs/{run_id}/jira` | writer | `{finding_ids[], again?}` (1 to 25, all accepted) | `{results[] {finding_id, ok, key?, url?, error?, already_exported?}, created, already_exported, failed}` | 400, 404 |
 
-`api_token` may be omitted on later saves to keep the stored one.
+`api_token` may be omitted on later saves to keep the stored one. A finding that already has a ticket is skipped
+(`already_exported`) unless `again` is true.
 
 ## 13. Tester knowledge
 
@@ -351,7 +376,7 @@ Ranges: `id` 1 to 40 characters; levels `low, medium, high`; `patience` 0 to 100
 | Method and path | Role | Query | Returns |
 |---|---|---|---|
 | `GET /api/dashboard` | any | `project_id` | `{projects, twins, runs, findings, pending_findings, pending_observations, highlights, recent_runs, activity, scope, warnings}` |
-| `GET /api/analytics` | any | `project_id, journey, version, persona` | `{filters, runs_counted, persona_runs, personas, outcomes, eligible, completion_rate, by_persona, findings, heatmaps, definitions, note}` |
+| `GET /api/analytics` | any | `project_id, journey, version, persona` | `{filters, versions, runs_counted, persona_runs, personas, outcomes, eligible, completion_rate, by_persona, findings, heatmaps, definitions, note}` |
 
 Rates here are fractions from 0 to 1.
 
@@ -359,8 +384,9 @@ Rates here are fractions from 0 to 1.
 
 | Method and path | Role | Body | Returns | Errors |
 |---|---|---|---|---|
-| `GET /api/llm` | any | | `{can_store, providers[] {id, name, key_env, key_url, limit_scope, keys[]}, models[]}` | |
-| `POST /api/llm/keys` | owner | `{provider: gemini or groq, api_key (10-300), label? (60)}` | 201 key | 400 no `SECRET_KEY` or 10 keys, 409 duplicate |
+| `GET /api/llm` | any | | `{can_store, providers[] {id, name, key_env, key_url, limit_scope, billing, vision, keys[]}, models[], routing {image, text}, routes {image, text}}`; `routes` maps a primary provider id (or `default`) to the lane names in the order tried | |
+| `PUT /api/llm/routing` | owner | `{image?, text?}`: a provider id or null | `{image, text}` | 400 provider cannot read screenshots, 422 unknown provider |
+| `POST /api/llm/keys` | owner | `{provider: gemini, groq, openai, anthropic or openrouter, api_key (10-300), label? (60)}` | 201 key | 400 no `SECRET_KEY` or 20 keys, 409 duplicate |
 | `PATCH /api/llm/keys/{key_id}` | owner | `{enabled?, label?}` | key | 404 |
 | `DELETE /api/llm/keys/{key_id}` | owner | | 204 | 404 |
 | `POST /api/llm/keys/{key_id}/check` | owner | | `{ok, message, available[], missing[]}` | 404, 409 unreadable |

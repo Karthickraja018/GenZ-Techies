@@ -120,7 +120,7 @@ export default function Auth() {
           </Field>
           {mode === "register" && (
             <>
-              <Field label="Invitation code (optional)" hint="Joins an existing workspace. Leave empty to create your own.">
+              <Field label="Invitation or setup code (optional)" hint="An invitation joins an existing workspace. The setup code claims a new server. Leave empty to create your own workspace when this server allows it.">
                 <input name="invite" autoComplete="off" spellCheck={false} value={invite} onChange={(e) => setInvite(e.target.value)} />
               </Field>
               {!invite.trim() && (

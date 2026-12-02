@@ -1,0 +1,23 @@
+# Tool settings only; the application is not packaged.
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["vendor", "runs"]
+
+[tool.ruff.lint]
+# Errors that are bugs (unused or undefined names, syntax, comparisons that are always false). Style is left to
+# the authors; widen this list when the codebase is ready for more.
+select = ["E4", "E7", "E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E402"]  # tests add the backend folder to sys.path before importing it
+"eval/*" = ["E402"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+exclude = ["vendor", "tests", "runs"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

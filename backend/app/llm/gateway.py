@@ -6,11 +6,14 @@ that can see them. A request is fitted to each model before it is sent: images a
 estimate fits the model's per-minute token budget, and a model it cannot fit is skipped instead of answering 413.
 Estimates are calibrated per model from the usage each reply reports. Every call is written to the current run's
 token ledger (ledger.py), if there is one.
-A provider may have several API keys. Each key has its own limits per model, and a key that is rate
-limited or rejected rests while the next one takes over.
+A provider may have several API keys. Each key has its own limits per model. Keys that are free take turns, and
+a key that is rate limited or rejected rests while the others carry on.
+A workspace may name a primary provider for requests with screenshots and another for text-only requests: that
+provider's models are tried first, and the rest of the role's chain stays behind them as the fallback.
 """
 import asyncio
 import copy
+import itertools
 import json
 import logging
 import os
@@ -33,6 +36,15 @@ from .providers import ADAPTERS
 log = logging.getLogger("llm")
 T = TypeVar("T", bound=BaseModel)
 CONFIG_PATH = Path(__file__).parent.parent.parent / "llm.yaml"
+
+
+def server_keys(key_env: str) -> list[ApiKey]:
+    """The server's keys for one provider: `<NAME>_API_KEY` and `<NAME>_API_KEYS`, each of which may hold several,
+    separated by commas, spaces or new lines."""
+    values = f"{os.environ.get(key_env, '')} {os.environ.get(f'{key_env}S', '')}"
+    found = list(dict.fromkeys(v for v in re.split(r"[\s,;]+", values) if v))
+    return [ApiKey(v, f"server {key_env}" + (f" #{n}" if len(found) > 1 else ""), server=True)
+            for n, v in enumerate(found, 1)]
 
 
 @dataclass
@@ -74,6 +86,10 @@ class Gateway:
         self.limiters: dict[tuple[str, str], LaneLimiter] = {}  # (lane, key id)
         self.health: dict[str, dict] = {}  # key id -> usage since this process started
         self.stored: dict[str, list[ApiKey]] = {}  # key_env -> keys added in the app
+        self.primary: dict[str, str] = {}  # "image" / "text" -> provider tried first
+        self.use_server_keys = True  # False: only the keys added in the app (a workspace the operator has not allowed)
+        self.turns: dict[str, int] = {}  # key id -> when it was last chosen, so free keys take turns
+        self._turn = itertools.count(1)
         self._lock = asyncio.Lock()
 
     @classmethod
@@ -84,26 +100,48 @@ class Gateway:
             lane.model = os.environ.get(f"LLM_MODEL_{lane.name.upper()}") or lane.model
         return cls(lanes, cfg["roles"], tasks=cfg.get("tasks"), **{**cfg.get("settings", {}), **kwargs})
 
-    def with_keys(self, stored: dict[str, list[ApiKey]]) -> "Gateway":
-        """A view of this gateway that also uses these keys. Limits, usage and the HTTP client are shared."""
+    def with_keys(self, stored: dict[str, list[ApiKey]], primary: dict[str, str] | None = None,
+                  server: bool = True) -> "Gateway":
+        """A view of this gateway that also uses these keys and this choice of primary providers.
+        `server`: whether the server's own environment keys may be used too.
+        Limits, usage, turns and the HTTP client are shared."""
         view = copy.copy(self)
         view.stored = stored
+        view.primary = dict(primary or {})
+        view.use_server_keys = server
         return view
 
     def keys_for(self, lane: Lane) -> list[ApiKey]:
-        """In rotation order: keys added in the app, then the server's environment key."""
-        keys = list(self.stored.get(lane.key_env, []))
-        server = os.environ.get(lane.key_env)
-        if server:
-            keys.append(ApiKey(server, f"server {lane.key_env}"))
+        """Keys added in the app, then the server's environment keys."""
         unique: dict[str, ApiKey] = {}
-        for key in keys:
+        for key in [*self.stored.get(lane.key_env, []), *(server_keys(lane.key_env) if self.use_server_keys else [])]:
             unique.setdefault(key.id, key)
         return list(unique.values())
 
-    def available(self, role: str) -> list[Lane]:
-        """Lanes for this role that have an API key configured."""
-        return [self.lanes[n] for n in self.roles.get(role, []) if self.keys_for(self.lanes[n])]
+    def sends_images(self, role: str) -> bool:
+        """Whether this task normally attaches screenshots (its profile allows images)."""
+        return bool(self.tasks.get(role, {}).get("max_images"))
+
+    def ordered(self, role: str, images: bool) -> list[Lane]:
+        """The role's lanes in the order they are tried, with or without a key.
+
+        The primary provider for this kind of request goes first. For a request with screenshots only its models
+        that can see them move up, so a text-only model never gets ahead of one that can.
+        """
+        lanes = [self.lanes[n] for n in self.roles.get(role, [])]
+        first = self.primary.get("image" if images else "text")
+        if not first:
+            return lanes
+        return sorted(lanes, key=lambda l: not (l.provider == first and (l.vision or not images)))
+
+    def available(self, role: str, images: bool | None = None) -> list[Lane]:
+        """Lanes for this role that have an API key configured, in the order they are tried.
+
+        `images`: whether the request carries screenshots; by default, whether the task normally does.
+        """
+        if images is None:
+            images = self.sends_images(role)
+        return [l for l in self.ordered(role, images) if self.keys_for(l)]
 
     def key_state(self, key: ApiKey) -> dict:
         """Usage of one key since the server started, and the models it is resting on right now."""
@@ -140,12 +178,13 @@ class Gateway:
 
         `avoid`: lane names to try last (e.g. to get a second opinion from another model).
         """
-        lanes = self.available(role)
+        images = list(images)
+        lanes = self.available(role, bool(images))
         if not lanes:
             raise LLMError(f"no API key configured for role '{role}' "
                            f"(set one of: {', '.join(sorted({self.lanes[n].key_env for n in self.roles.get(role, [])}))})")
         lanes = [l for l in lanes if l.name not in avoid] + [l for l in lanes if l.name in avoid]
-        req = LLMRequest(system, prompt, list(images), temperature, max_output_tokens)
+        req = LLMRequest(system, prompt, images, temperature, max_output_tokens)
         started = self.clock()
         errors: list[str] = []
         sized: dict[str, LLMRequest] = {}
@@ -241,18 +280,21 @@ class Gateway:
     async def _acquire(self, targets: list[tuple[Lane, ApiKey]], sized: dict[str, LLMRequest]):
         """First model (in preference order) with a key free within max_wait; otherwise the soonest one.
 
-        Within a model the key that is free soonest is used; ties go to the earlier key.
+        Within a model the key that is free soonest is used. Among keys free at the same moment, keys saved in the
+        app come before the server's, and the one used longest ago comes first, so the keys take turns.
         """
         async with self._lock:
-            best: dict[str, tuple[Lane, ApiKey, float]] = {}
+            best: dict[str, tuple[tuple, Lane, ApiKey, float]] = {}  # lane -> (rank, lane, key, wait)
             for lane, key in targets:
                 wait = self._limiter(lane, key).wait_time(self._estimate(lane, sized[lane.name]))
-                if lane.name not in best or wait < best[lane.name][2]:
-                    best[lane.name] = (lane, key, wait)
-            ready = next((x for x in best.values() if x[2] <= self.max_wait), None)
-            lane, key, wait = ready or min(best.values(), key=lambda x: x[2])
+                rank = (wait, key.server, self.turns.get(key.id, 0))
+                if lane.name not in best or rank < best[lane.name][0]:
+                    best[lane.name] = (rank, lane, key, wait)
+            ready = next((x for x in best.values() if x[3] <= self.max_wait), None)
+            _, lane, key, wait = ready or min(best.values(), key=lambda x: x[3])
             if wait > 0.001:
                 return lane, key, None, wait
+            self.turns[key.id] = next(self._turn)
             return lane, key, self._limiter(lane, key).reserve(self._estimate(lane, sized[lane.name])), 0.0
 
     def capacity(self, lane: Lane) -> int:

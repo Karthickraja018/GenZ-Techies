@@ -9,7 +9,7 @@ document. All times are Unix epoch seconds unless noted (step and network times 
 | Level | Where | Integrity |
 |---|---|---|
 | 10 relational tables | Supabase Postgres | Primary keys, some foreign keys, check constraints, one immutability trigger |
-| Generic document table `records(kind, id, data)` | Supabase Postgres | Primary key only. 13 kinds; relationships enforced by application code |
+| Generic document table `records(kind, id, data)` | Supabase Postgres | Primary key, a JSON containment index and a per-workspace index (migration 006). 19 kinds; relationships enforced by application code |
 | Screenshots | Storage bucket `screenshots` | Path convention `{run_id}/{persona_id}/{name}.jpg` |
 | Local mode | Files under `backend/runs/` | Single process only |
 
@@ -117,12 +117,16 @@ erDiagram
 | `observations_twin`, `observations_run` | `behaviour_observations(twin_id, validation_status, created_at desc)`, `(run_id)` |
 | `proposals_twin` | `twin_proposals(twin_id)` |
 | `records_kind_created`, `records_kind_id` | `records(kind, created_at)`, `(kind, id)` (the second duplicates the primary key) |
+| `records_data_gin`, `records_kind_workspace` | `records using gin (data jsonb_path_ops)`, `records(kind, (data->>'workspace_id'))`: serve JSON containment and per-workspace filters (migration 006) |
+| `runs_workspace_created`, `runs_project_created` | `runs((request->>'workspace_id'), created_at desc)`, `((request->>'project_id'), created_at desc)` (migration 006) |
 | `claim_run(worker)` | Atomically moves the oldest queued run to `running` |
 | `create_twin(p_twin, p_version)` | Inserts twin and version 1 in one transaction |
 | `add_twin_version(id, expected, version)` | Appends a version only if the twin is still at `expected` |
 | `twin_versions_immutable` | Rejects update and delete on versions |
 
-Apply order: `schema.sql`, `002`, `003`, `004`, `005`. There is no migration runner or version table.
+Apply order: `schema.sql`, `002`, `003`, `004`, `005`, `006`. There is no migration runner or version table; instead
+`GET /api/status` (`store_health.missing`) and the start-up log name a migration that is missing (it probes for the
+tables and the `cancel_requested` column).
 
 ## 3. Logical ER: accounts, workspaces and targets
 
@@ -426,7 +430,10 @@ Pending proposals are computed on request; only decisions are stored.
 | Kind | Id | Scoped by | Written by |
 |---|---|---|---|
 | `user` | `usr_<hex>` | global | auth |
-| `session` | `t_<hash>` | user | auth |
+| `email` | hash of the lower-cased address | global | auth: the unique index that makes an address usable once; points at its user |
+| `session` | `t_<hash>` | user | auth; deleted on logout and on a password change, purged after expiry |
+| `invite_used` | the invitation's hash | itself | auth: the claim that lets an invitation be used once; purged after expiry |
+| `throttle` | `<scope>:<hash>` | itself | auth: attempt counters for sign-in and sign-up; purged after expiry |
 | `workspace` | `default`, `ws_<hex>` | itself | auth |
 | `project` | `prj_<hex>` | `workspace_id` | projects |
 | `application` | `app_<hex>` | `workspace_id` | targets |
@@ -435,6 +442,9 @@ Pending proposals are computed on request; only decisions are stored.
 | `aggregation` | run id | `workspace_id` | aggregate |
 | `cluster_review` | cluster id | through the run | clusters |
 | `integration` | `<workspace>-jira` | `workspace_id` | clusters |
+| `jira_ticket` | `<run id>--<finding id>` | `workspace_id` | clusters: the ticket a finding was exported as |
+| `reanalysis` | run id | `workspace_id` | routes: status of the background re-analysis |
+| `llm_settings` | workspace id | `workspace_id` | llm: the workspace's primary providers |
 | `llm_key` | `llmkey_<hex>` | `workspace_id` | llm |
 | `llm_usage` | run id | through the run | pipeline |
 | `audit` | `evt_<ms>_<hex>` | `workspace_id` | all writes |
@@ -461,6 +471,8 @@ Pending proposals are computed on request; only decisions are stored.
 | Decision | `action`, `target`, `target_name`, `target_size`, `value` (`***` for password inputs), `reason`, `expected_result`, `confidence`, `clarity`, `friction_note`, `screen_note`, `saw_image`, `llm` |
 | Result | `result` (`ok`, `failed: ...`, `stale: ...`, `blocker`, `premature_finish`, `decider error: ...`), `t_start`, `t_end`, `ms` |
 | Observed | `errors_visible`, `new_errors`, `empty_fields`, `no_visible_change`, `feedback_ms`, `feedback_window_ms`, `control_after`, `focus` |
+| Keyboard and site | `tab_presses`, `keyboard` (`unreachable`), `mouse_only_control`, `left_site` |
+| Accessibility evidence | `a11y {axe[], tab_walk {tab_stops_reached, controls_listed, no_visible_focus_indicator[], keyboard_trap, not_reachable_by_tab[]}}`, on the step where the participant first saw a page |
 | Images | `screenshot`, `screenshot_after` |
 
 The extra action `arrived` marks the goal page.
@@ -468,7 +480,8 @@ The extra action `arrived` marks the goal page.
 ### Report (`reports.data`)
 
 `models`, `total_findings`, `findings[]`, `discarded[]`, `warnings[]`, `notes[]`, `samples`,
-`participants_analysed`, `without_screenshots[]`, `knowledge {linked, issues_updated}`.
+`participants_analysed`, `without_screenshots[]`, `knowledge {linked, issues_updated}`, and `partial` (why the evidence is
+incomplete, for instance the run time limit) when set.
 
 A finding has `id`, `key`, `title`, `category` (friction, accessibility, technical, journey), `severity`,
 `severity_rationale`, `priority`, `priority_band`, `journey`, `page`, `element`, `personas[]`, `detail`,
@@ -495,14 +508,24 @@ backend/runs/
 
 ## 9. Integrity and lifecycle gaps
 
+Closed on 2026-12-02 (see [06-improvements.md](06-improvements.md)):
+
+| Gap | How it was closed | Issue |
+|---|---|---|
+| No unique index on user email or invite | `create_record` writes an `email` record and an `invite_used` claim that can exist once | SCL-02 |
+| Workspace documents updated by read-modify-write | `replace_record` saves only if the stored `rev` is unchanged; `auth.update_workspace` retries | SCL-02 |
+| `list_records` read a whole kind without paging | Lists are read page by page (`SUPABASE_PAGE_SIZE`); workspace, JSON and newest-N filters run in the database | SCL-01, SCL-03 |
+| No delete for runs, projects, twins, users or screenshots | `DELETE` endpoints, `maintenance.purge_workspace`, `RETENTION_DAYS` | ENG-04 |
+| Sessions were expired, never removed | Deleted on logout and password change; purged by the hourly sweep | SEC-04 |
+| Twin ids were global across workspaces | Requested ids are combined with the workspace | BUG-12 |
+
+Still open:
+
 | Gap | Effect | Issue |
 |---|---|---|
-| No unique index on user email, project name or invite | Concurrent requests can create duplicates | SCL-02 |
-| Documents updated by read-modify-write | Concurrent edits can overwrite each other (workspace members, knowledge) | SCL-02 |
-| `list_records` reads a whole kind without paging | Slow, and truncated at the API row limit | SCL-01, SCL-03 |
-| No delete for runs, projects, twins, users or screenshots | Data grows without limit | ENG-04 |
-| Sessions are expired, never removed | Table grows with every sign-in | SEC-04 |
-| Twin ids are global across workspaces | One workspace can take another's preset id | BUG-12 |
+| Project and knowledge documents are still saved whole, without a revision check | Two people editing the same knowledge item at once can overwrite each other | SCL-02 |
+| No foreign keys between records | A record can point at something that was deleted by hand | |
+| Per-participant and per-step reads still return whole runs | Large runs are slow to open (replay is polled every 2 s) | SCL-03 |
 
 If real use is planned, move `user`, `session`, `workspace`, `membership`, `project` and `knowledge` into their own
 tables with foreign keys, unique indexes and a `workspace_id` index.

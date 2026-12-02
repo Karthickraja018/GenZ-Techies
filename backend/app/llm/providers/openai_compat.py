@@ -1,4 +1,4 @@
-"""Adapter for any OpenAI-style /chat/completions API (Groq and others)."""
+"""Adapter for any OpenAI-style /chat/completions API (OpenAI, Groq and others)."""
 import base64
 
 import httpx
@@ -8,8 +8,14 @@ from .common import get_json, post_json
 
 
 class OpenAICompatProvider:
+    max_tokens_field = "max_completion_tokens"
+
+    @staticmethod
+    def headers(key: str) -> dict:
+        return {"Authorization": f"Bearer {key}"}
+
     async def list_models(self, client: httpx.AsyncClient, base_url: str, key: str) -> set[str]:
-        data = await get_json(client, f"{base_url.rstrip('/')}/models", {"Authorization": f"Bearer {key}"})
+        data = await get_json(client, f"{base_url.rstrip('/')}/models", self.headers(key))
         return {m.get("id", "") for m in data.get("data", [])}
 
     async def complete(self, client: httpx.AsyncClient, lane: Lane, key: str, req: LLMRequest) -> LLMResult:
@@ -20,13 +26,17 @@ class OpenAICompatProvider:
         body = {
             "model": lane.model,
             "messages": [{"role": "system", "content": req.system}, {"role": "user", "content": content}],
-            "temperature": req.temperature,
-            "max_completion_tokens": req.max_output_tokens,
+            self.max_tokens_field: req.max_output_tokens + lane.reasoning_tokens,
             "response_format": {"type": "json_object"},
+            **({"temperature": req.temperature} if lane.sampling else {}),
             **lane.extra,
         }
-        data = await post_json(client, f"{lane.base_url.rstrip('/')}/chat/completions",
-                               {"Authorization": f"Bearer {key}"}, body)
+        data = await post_json(client, f"{lane.base_url.rstrip('/')}/chat/completions", self.headers(key), body,
+                               lane.timeout)
+        if "choices" not in data and isinstance(data.get("error"), dict):  # OpenRouter: an upstream failure in a 200
+            error = data["error"]
+            status = error.get("code") if isinstance(error.get("code"), int) else None
+            raise ProviderError(f"provider error: {str(error.get('message'))[:160]}", status)  # rests like a 5xx
         try:
             text = (data["choices"][0]["message"]["content"] or "").strip()
         except (KeyError, IndexError, TypeError) as e:

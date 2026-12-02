@@ -32,8 +32,6 @@ def client(tmp_path, monkeypatch):
                         "WORKER_ENABLED": "0", "ALLOW_PRIVATE_TARGETS": "1", "SECRET_KEY": "test-secret",
                         "GEMINI_API_KEY": "", "GROQ_API_KEY": "", "ALLOW_SIGNUP": "1"}.items():
         monkeypatch.setenv(name, value)
-    from app.api import auth
-    auth._failures.clear()
     monkeypatch.setattr("app.pipeline.LLMDecider", lambda gateway: ScriptedUser())
     from app.main import app
     with TestClient(app) as c:
@@ -254,9 +252,11 @@ def test_external_application_custom_journey_and_cancellation(client):
     copy = client.post(f"/api/journeys/{created['id']}/duplicate", headers=alice).json()
     assert copy["id"] != created["id"] and copy["version"] == 1
 
-    check = client.post(f"/api/applications/{app['id']}/environments/staging/check?path=register.html", headers=alice)
+    env_id = app["environments"][0]["id"]
+    assert env_id.startswith("env_")  # generated, not derived from the name
+    check = client.post(f"/api/applications/{app['id']}/environments/{env_id}/check?path=register.html", headers=alice)
     assert check.json()["ok"] and check.json()["status"] == 200
-    common = {"journey": created["id"], "application_id": app["id"], "environment_id": "staging", "version": "1.4.0",
+    common = {"journey": created["id"], "application_id": app["id"], "environment_id": env_id, "version": "1.4.0",
               "personas": ["first_time"]}
     assert client.post("/api/runs", json={**common, "journey": "buy"}, headers=alice).status_code == 400
     assert client.post("/api/runs", json={**common, "environment_id": "prod"},
@@ -469,6 +469,23 @@ def test_cluster_review_and_jira_export(client):
     log = client.get("/api/audit", headers=alice).json()
     assert any(e["action"] == "export.jira" and "SHOP-1" in e["detail"] for e in log)
     assert "secret-api-token" not in json.dumps(log)
+
+    # BUG-06: exporting again skips what already has a ticket and retries only what failed
+    again = []
+
+    def jira_again(request):
+        again.append(json.loads(request.content))
+        return httpx.Response(201, json={"key": "SHOP-2"})
+
+    integrations.transport = httpx.MockTransport(jira_again)
+    try:
+        second = client.post(f"/api/runs/{run['run_id']}/jira", json={"finding_ids": [a, b]}, headers=alice).json()
+    finally:
+        integrations.transport = None
+    assert second["already_exported"] == 1 and second["created"] == 1 and len(again) == 1
+    assert second["results"][0]["key"] == "SHOP-1" and second["results"][0]["already_exported"]
+    shown = {f["id"]: f for f in client.get(f"/api/runs/{run['run_id']}/findings", headers=alice).json()["findings"]}
+    assert shown[a]["jira"]["key"] == "SHOP-1" and shown[b]["jira"]["key"] == "SHOP-2"
 
 
 def test_twin_archive_and_generated_drafts(client):

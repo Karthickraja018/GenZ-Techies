@@ -51,12 +51,16 @@ python run_agent.py --journey buy --twins first_time,low_vision,impatient
 python run_agent.py --journey buy --twins first_time --no-history
 ```
 
-LLM keys: put them in `.env`, or set `SECRET_KEY` there and add several per provider on the **AI providers** page.
-When one key reaches its limit the next one takes over; the page also lists the supported vision models. Add a
-model in `backend/llm.yaml`.
+LLM keys: put them in `.env` (one variable may hold several keys separated by commas), or set `SECRET_KEY` there and
+add several per provider on the **AI providers** page. Providers: Gemini, Groq, OpenAI, Anthropic, OpenRouter. Free keys
+take turns, and when one reaches its limit the next one takes over. On the same page an owner can choose the primary
+provider for requests with screenshots and for text-only requests; the others stay behind it as fallback. Models and
+their order are in `backend/llm.yaml`.
 
 Sign in: open the frontend and create an account. The first account becomes owner of the `default` workspace,
-which holds everything created before accounts existed. Invite colleagues under Settings.
+which holds everything created before accounts existed, and may use the server's own provider keys. After that
+sign-up needs an invitation code (Settings -> invite someone) unless `ALLOW_SIGNUP=1`. Other workspaces add their
+own keys on the AI providers page (`SERVER_KEY_WORKSPACES` lets the operator share the server's).
 
 Start a run through the API (scripts can use the optional `RUN_TOKEN` as `X-Run-Token`):
 
@@ -83,7 +87,10 @@ The browser is recorded without sound, with captions on screen; the `.webm` file
 
 ## Set up Supabase
 1. Create a project; open the SQL editor; run `backend/supabase/schema.sql`, then
-   `backend/supabase/migrations/002_behavioural_intelligence.sql`, `003_records.sql`, `004_accounts_and_cancel.sql` and `005_cancel_requested.sql`.
+   `backend/supabase/migrations/002_behavioural_intelligence.sql`, `003_records.sql`, `004_accounts_and_cancel.sql`, `005_cancel_requested.sql` and `006_query_indexes.sql`.
+   Run every file, in this order, on every new project and after every update that adds one. `GET /api/status` lists a
+   missing migration under `store_health.missing`, and the server logs `DATABASE SCHEMA INCOMPLETE` at start-up.
+   If your project returns fewer than 1,000 rows per request (Settings -> API -> Max rows), set `SUPABASE_PAGE_SIZE`.
 2. `SUPABASE_URL` is the project URL, `https://<project-ref>.supabase.co`, **not** the
    `postgresql://` connection string.
 3. `SUPABASE_KEY` is the **secret** key (`sb_secret_...`) or legacy `service_role` key, **not** the
@@ -92,15 +99,17 @@ The browser is recorded without sound, with captions on screen; the `.webm` file
 ## Deploy to Render
 1. Push the repository to GitHub.
 2. Render dashboard -> New -> Blueprint -> select the repo (`render.yaml`).
-3. Enter `GEMINI_API_KEY`, `GROQ_API_KEY`, `SUPABASE_URL`, `SUPABASE_KEY`, `CORS_ORIGINS`.
-4. Copy the generated `RUN_TOKEN`; it is needed to start runs and review findings.
-5. Check `/healthz` and `/api/status`, then start a run.
+3. Enter at least one LLM key (`GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`), `SUPABASE_URL`, `SUPABASE_KEY`, `CORS_ORIGINS`.
+4. Open the new service's Environment tab and copy the generated `BOOTSTRAP_CODE`: it is the invitation code for the first account.
+   Render also generates `RUN_TOKEN`, which scripts may send as `X-Run-Token`; the app itself does not ask for it.
+5. Check `/healthz` and `/api/status` (the database must be complete), then create the first account with the setup code and start a run.
 
 ## Deploy the frontend to Vercel
 1. Import the repository and set the root directory to `frontend` (framework: Vite).
 2. Set `VITE_API_URL` to the Render URL. No other variable belongs in the frontend.
 3. Add the Vercel URL to `CORS_ORIGINS` on Render.
-4. Sign up, then set `ALLOW_SIGNUP=0` on Render so further accounts need an invitation code.
+4. Create the first account (with the setup code). Sign-up then closes by itself: further accounts need an invitation code.
+   Leave `ALLOW_SIGNUP` unset, or set it to `1` only if you want anyone to be able to register.
 
 ## Current state and next tasks
 

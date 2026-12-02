@@ -10,18 +10,22 @@ Network, console and navigation events are recorded alongside (see network.py).
 
 Outcomes: completed | abandoned | blocked (persona results) and error (our failure, never a UX finding).
 """
+import asyncio
 import logging
 import os
 import time
 from typing import Awaitable, Callable
+from urllib.parse import urlsplit
 
 from playwright.async_api import Browser, Page
 
+from .. import security
 from ..behaviour.observations import page_of
 from ..llm.ledger import BudgetExceeded
 from .actions import NEEDS_TARGET, validate
 from .network import Recorder
-from .observer import observe
+from .audit import audit_page
+from .observer import locate, observe
 
 log = logging.getLogger("agent")
 
@@ -31,9 +35,15 @@ FOCUS_JS = """() => { const e = document.activeElement; if (!e || e === document
   const shadow = s.boxShadow && s.boxShadow !== 'none';
   return {visible: !!(outline || shadow), tag: e.tagName.toLowerCase(), name: (e.innerText || e.placeholder || '').slice(0, 40)}; }"""
 
-ZOOM_JS = """(() => { const add = () => { const s = document.createElement('style');
-  s.textContent = 'html{zoom:%s}'; document.documentElement.appendChild(s); };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add); else add(); })()"""
+# Keyboard users reach a control by pressing Tab. Past this many presses the control counts as unreachable.
+MAX_TABS = 80
+TAB_STOPS_JS = "() => document.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex]').length"
+FOCUSED_JS = """id => { let a = document.activeElement;
+  while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+  return !!a && a.getAttribute('data-pp-id') === id; }"""
+FOCUS_SIGNATURE_JS = """() => { let a = document.activeElement;
+  while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+  return a ? a.tagName + '#' + (a.getAttribute('data-pp-id') || '') + ':' + (a.innerText || a.value || '').slice(0, 20) : ''; }"""
 
 SIGNATURE_JS = "() => location.href + '|' + (document.body ? document.body.innerText.slice(0, 4000) : '')"
 
@@ -43,6 +53,54 @@ CONTROL_JS = """el => ({disabled: !!(el.disabled || el.getAttribute('aria-disabl
 
 MAX_BAD_DECISIONS = 3
 MAX_FALSE_FINISHES = 2
+
+
+class _LeftSite(Exception):
+    """Raised inside run_persona when the first page already belongs to another host."""
+
+
+class KeyboardUnreachable(Exception):
+    """A keyboard-only participant could not move focus to the control. That is a finding about the site."""
+
+    def __init__(self, message: str, presses: int):
+        super().__init__(message)
+        self.presses = presses
+
+
+async def _focus_signature(page: Page) -> str:
+    out = []
+    for frame in page.frames[:4]:
+        try:
+            out.append(await frame.evaluate(FOCUS_SIGNATURE_JS))
+        except Exception:
+            out.append("")
+    return "|".join(out)
+
+
+async def _tab_to(page: Page, frame, target: int, element: dict) -> dict:
+    """Move focus to the control the way a keyboard user does, with Tab. Returns what happened on the way.
+    Raises KeyboardUnreachable when the control cannot take focus, focus gets stuck, or it is never reached."""
+    if not element.get("focusable"):
+        raise KeyboardUnreachable("not reachable with the keyboard: this control is not a link, button, field or "
+                                  "tab stop, so Tab never lands on it", 0)
+
+    async def focused() -> bool:
+        return await frame.evaluate(FOCUSED_JS, str(target))
+
+    if await focused():
+        return {"tab_presses": 0}
+    stops = await page.main_frame.evaluate(TAB_STOPS_JS)
+    last, same, limit = None, 0, min(MAX_TABS, stops + 3)
+    for presses in range(1, limit + 1):
+        await page.keyboard.press("Tab")
+        if await focused():
+            return {"tab_presses": presses}
+        signature = await _focus_signature(page)
+        same = same + 1 if signature == last else 0
+        last = signature
+        if same >= 3:
+            raise KeyboardUnreachable(f"keyboard trap: focus stopped moving after {presses} Tab presses", presses)
+    raise KeyboardUnreachable(f"not reachable with the keyboard: {limit} Tab presses never reached this control", limit)
 
 
 def _timeout_ms() -> int:
@@ -95,17 +153,24 @@ async def _watch_feedback(page: Page, before: str | None, started_ms: int) -> in
     return None
 
 
-async def _execute(page: Page, persona: dict, action: dict, base_url: str) -> dict:
-    """Run one validated action. Returns extra info (focus, feedback timing, control state) for the event."""
+async def _execute(page: Page, persona: dict, action: dict, base_url: str, state: dict) -> dict:
+    """Run one validated action. Returns extra info (focus, feedback timing, control state) for the event.
+    A keyboard-only participant reaches controls with Tab and operates them with keys, like a real keyboard user."""
     extra, kind, timeout = {}, action["action"], _timeout_ms()
-    loc = page.locator(f"[data-pp-id='{action['target']}']") if kind in ("click", "type", "select") else None
+    loc = frame = element = None
+    if kind in NEEDS_TARGET:
+        loc, frame = locate(page, state, action["target"])
+        element = next(e for e in state["elements"] if e["id"] == action["target"])
+    keyboard = persona["browser"]["keyboard_only"] and loc is not None
+    if keyboard:
+        extra.update(await _tab_to(page, frame, action["target"], element))
     before = await _signature(page) if kind == "click" else None
     started = _now_ms()
     if kind == "click":
-        if persona["browser"]["keyboard_only"]:
-            await loc.focus(timeout=timeout)
-            extra["focus"] = await page.evaluate(FOCUS_JS)  # does a keyboard user see where they are?
-            await page.keyboard.press("Enter")
+        if keyboard:
+            extra["focus"] = await frame.evaluate(FOCUS_JS)  # does a keyboard user see where they are?
+            toggles = element.get("type") in ("checkbox", "radio") or element.get("role") in ("checkbox", "switch")
+            await page.keyboard.press("Space" if toggles else "Enter")
         else:
             await loc.click(timeout=timeout)
         extra["feedback_ms"] = await _watch_feedback(page, before, started)
@@ -115,7 +180,12 @@ async def _execute(page: Page, persona: dict, action: dict, base_url: str) -> di
         except Exception:
             extra["control_after"] = None  # gone: the page moved on
     elif kind == "type":
-        await loc.fill(action["value"], timeout=timeout)
+        if keyboard:
+            extra["focus"] = await frame.evaluate(FOCUS_JS)
+            await page.keyboard.press("Control+A")  # replace what is there, as typing over a selection does
+            await page.keyboard.type(action["value"])
+        else:
+            await loc.fill(action["value"], timeout=timeout)
     elif kind == "select":
         await loc.select_option(action["value"], timeout=timeout)
     elif kind == "scroll":
@@ -136,7 +206,8 @@ async def run_persona(browser: Browser, persona: dict, journey: dict, decider, b
     """Run one persona. Never raises for page, LLM or decision failures: the result says what happened.
 
     options: headers (extra HTTP headers), guard (async url -> bool; blocked requests are aborted),
-    should_stop (async () -> bool, checked before every step).
+    should_stop (async () -> bool, checked before every step), allowed_hosts (host names the participant may stay
+    on; the session ends as soon as a page on another host is reached, before anything is read or typed there).
     """
     opts = options or {}
     events, history = [], []
@@ -146,10 +217,20 @@ async def run_persona(browser: Browser, persona: dict, journey: dict, decider, b
     recorder = Recorder(persona["id"])
     max_steps = min(persona["limits"]["max_steps"], journey.get("max_steps") or 60)
 
-    async def shot(name: str) -> tuple[str, bytes]:
-        data = await page.screenshot(type="jpeg", quality=70)
-        await save_shot(f"{name}.jpg", data)
-        return f"{name}.jpg", data
+    async def shot(name: str) -> tuple[str | None, bytes | None]:
+        """A busy page can miss one screenshot deadline: try twice, then go on without the picture. A missing
+        screenshot costs evidence, not the participant's whole session."""
+        for attempt in (1, 2):
+            try:
+                data = await page.screenshot(type="jpeg", quality=70)
+                await save_shot(f"{name}.jpg", data)
+                return f"{name}.jpg", data
+            except Exception as e:
+                log.warning("[%s] screenshot %s failed (attempt %d): %s", persona["id"], name, attempt,
+                            (str(e).splitlines() or [type(e).__name__])[0])
+                if attempt == 1:
+                    await asyncio.sleep(0.5)
+        return None, None
 
     async def record(ev: dict):
         events.append(ev)
@@ -163,7 +244,21 @@ async def run_persona(browser: Browser, persona: dict, journey: dict, decider, b
 
     try:
         viewport = persona["browser"].get("viewport") or {"width": 1100, "height": 750}
-        ctx = await browser.new_context(viewport=viewport)  # isolated per persona
+        # Isolated per persona; a service worker could answer requests the filters never see. Browser zoom shrinks
+        # the page in CSS pixels (so it reflows and media queries change) while the screen keeps its size.
+        zoom = persona["browser"]["zoom"]
+        ctx = await browser.new_context(
+            viewport={"width": max(200, round(viewport["width"] / zoom)),
+                      "height": max(200, round(viewport["height"] / zoom))},
+            device_scale_factor=zoom, service_workers="block")
+        allowed = opts.get("allowed_hosts")
+
+        def off_site() -> str | None:
+            """The host the participant is on when that is outside the tested site."""
+            if allowed and not security.within_site(page.url, allowed):
+                return urlsplit(page.url).hostname or page.url[:60]
+            return None
+
         if opts.get("headers"):
             await ctx.set_extra_http_headers(opts["headers"])
         if opts.get("guard"):
@@ -175,14 +270,15 @@ async def run_persona(browser: Browser, persona: dict, journey: dict, decider, b
                 else:
                     await route.abort("blockedbyclient")
             await ctx.route("**/*", vet)
-        if persona["browser"]["zoom"] != 1.0:
-            await ctx.add_init_script(ZOOM_JS % persona["browser"]["zoom"])  # applies to every page load
         page = await ctx.new_page()
         recorder.attach(page)
         await page.goto(f"{base_url}/{journey['start_path']}", timeout=30_000)
+        if host := off_site():  # the start page itself sent the participant elsewhere
+            raise _LeftSite(host)
 
         last_sig, same_count, bad, false_finish = None, 0, 0, 0
         last_seen_url, look_again = None, False
+        audited: set[str] = set()  # pages whose accessibility evidence was collected for this participant
         for step in range(1, max_steps + 1):
             if opts.get("should_stop") and await opts["should_stop"]():
                 run.update(outcome="error", reason="run cancelled")
@@ -196,9 +292,17 @@ async def run_persona(browser: Browser, persona: dict, journey: dict, decider, b
                 break
             recorder.step = step
             state = await observe(page)
+            audit = None
+            if page_of(state["url"]) not in audited:  # first look at this page: rule checks and a Tab walk as evidence
+                audited.add(page_of(state["url"]))
+                audit = await audit_page(page, state)
+                if audit:
+                    state = await observe(page)  # the walk moved focus; the decision starts from a fresh look
             name, image = await shot(f"step_{step:02d}")
             ev = {"step": step, "url": state["url"], "errors_visible": state["errors"], "persona": persona["id"],
                   "screenshot": name, "at": _now_ms()}
+            if audit:
+                ev["a11y"] = audit
 
             # selective vision: only when the page is new, shows an error, or the last click seemed to do nothing
             send_image = state["url"] != last_seen_url or bool(state["errors"]) or look_again
@@ -264,17 +368,27 @@ async def run_persona(browser: Browser, persona: dict, journey: dict, decider, b
                                 "result": "skipped: the page had already changed"})
                 continue
 
+            if target_el and target_el.get("mouse_only"):  # a click handler on something that is no link, button or tab stop
+                ev["mouse_only_control"] = True
             ev["t_start"] = _now_ms()
             recorder.begin(step)
             try:
-                ev.update(await _execute(page, persona, action, base_url))
+                ev.update(await _execute(page, persona, action, base_url, state))
                 ev["result"] = "ok"
             except Exception as e:  # dead end / unclickable: record as evidence
                 ev["result"] = f"failed: {(str(e).splitlines() or [type(e).__name__])[0]}"
+                if isinstance(e, KeyboardUnreachable):
+                    ev.update(keyboard="unreachable", tab_presses=e.presses)
             finally:
                 recorder.end()
             ev["t_end"] = _now_ms()
             ev["ms"] = ev["t_end"] - ev["t_start"]
+
+            if host := off_site():  # a link led away from the tested site: stop before reading or typing anything
+                ev["left_site"] = host
+                await record(ev)
+                run.update(outcome="abandoned", reason=f"left the tested site for {host}")
+                break
 
             # verify: did anything change?
             after = await observe(page)
@@ -306,6 +420,8 @@ async def run_persona(browser: Browser, persona: dict, journey: dict, decider, b
             if same_count >= persona["limits"]["max_same_action"]:
                 run.update(outcome="abandoned", reason=f"repeated the same action {same_count} times without progress")
                 break
+    except _LeftSite as e:
+        run.update(outcome="abandoned", reason=f"the start page sent the participant to {e}, outside the tested site")
     except Exception as e:  # browser crash, unreachable site, storage failure
         log.exception("[%s] run failed", persona["id"])
         run.update(outcome="error", reason=f"{type(e).__name__}: {e}"[:300])

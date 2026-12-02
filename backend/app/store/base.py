@@ -12,7 +12,14 @@ ACTIVE = ("queued", "running", "analyzing")
 class Store(Protocol):
     async def create_run(self, run: dict) -> None: ...
     async def get_run(self, run_id: str) -> dict | None: ...
-    async def list_runs(self, limit: int = 50) -> list[dict]: ...
+    async def list_runs(self, limit: int = 50, *, workspace_id: str | None = None, project_id: str | None = None,
+                        status: str | None = None, before: float | None = None) -> list[dict]:
+        """Newest first. Filters are applied by the store, not by the caller. A run without a workspace belongs
+        to "default"."""
+
+    async def delete_run(self, run_id: str) -> None:
+        """Remove a run with its participants, steps, report, reviews and screenshots."""
+
     async def update_run(self, run_id: str, **fields) -> None: ...
     async def claim_run(self, worker: str) -> dict | None:
         """Atomically move the oldest queued run to running and return it."""
@@ -34,6 +41,9 @@ class Store(Protocol):
     # A twin: {id, source, current_version, profile, created_at, updated_at}. Versions are append-only.
     async def create_twin(self, twin: dict, version: dict) -> bool:
         """Write twin and version 1 together. False if the id exists."""
+
+    async def delete_twin(self, twin_id: str) -> None:
+        """Remove a twin with its versions, observations, metrics and proposals."""
 
     async def get_twin(self, twin_id: str) -> dict | None: ...
     async def list_twins(self) -> list[dict]: ...
@@ -62,11 +72,25 @@ class Store(Protocol):
     async def save_record(self, kind: str, record: dict) -> None:
         """Upsert by (kind, record["id"]). Records have `id` and `created_at`."""
 
+    async def create_record(self, kind: str, record: dict) -> bool:
+        """Insert only if (kind, id) does not exist yet. False if it does. Use for uniqueness (accounts, invitations)."""
+
+    async def replace_record(self, kind: str, record: dict, expected_rev: int) -> bool:
+        """Optimistic update: save `record` (with rev = expected_rev + 1) only if the stored copy still has revision
+        `expected_rev` (a record never revised has 0). False if it changed in the meantime."""
+
     async def get_record(self, kind: str, record_id: str) -> dict | None: ...
-    async def list_records(self, kind: str) -> list[dict]:
-        """Oldest first."""
+    async def list_records(self, kind: str, *, workspace_id: str | None = None,
+                           contains: dict | None = None, latest: int | None = None) -> list[dict]:
+        """Oldest first (with `latest`, only the newest N, still oldest first). `workspace_id` keeps one workspace's records (a record without one is in "default").
+        `contains` keeps records that include this JSON fragment, e.g. {"email": "a@b.c"} or
+        {"members": [{"user_id": "usr_1"}]} (objects match when they hold these fields, lists when each item matches
+        some item). Both are applied by the store, so only matching rows are read."""
 
     async def delete_record(self, kind: str, record_id: str) -> None:
         """Remove for good (stored secrets). Deleting a missing record is not an error."""
+
+    async def schema_problems(self) -> list[str]:
+        """What the database is missing (an SQL migration that was not run). Empty when it is complete."""
 
     async def close(self) -> None: ...

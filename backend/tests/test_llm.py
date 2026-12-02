@@ -12,7 +12,9 @@ from app.llm.gateway import CONFIG_PATH
 from app.llm.limiter import LaneLimiter
 
 STATE = {"elements": [{"id": 1}]}
-CHAIN = len(yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))["roles"]["decide"])
+CONFIG = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
+# the models of 'decide' that can be tried when only the Gemini and Groq keys are set
+CHAIN = sum(CONFIG["lanes"][n]["key_env"] in ("GEMINI_API_KEY", "GROQ_API_KEY") for n in CONFIG["roles"]["decide"])
 GOOD = {"action": "click", "target": 1}
 
 

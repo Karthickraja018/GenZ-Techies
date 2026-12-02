@@ -7,9 +7,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import knowledge
-from .auth import Principal, audit, principal, writer, ws_of
+from .auth import Principal, audit, principal, writer
 from .projects import project
-from .routes import _report, _run, run_workspace
+from .routes import _report, _run
 
 router = APIRouter()
 Status = Literal["open", "in_progress", "fixed", "verified", "wont_fix", "active", "archived"]
@@ -214,8 +214,8 @@ async def session_summary(project_id: str, request: Request, days: int = 7, who:
     await project(request, project_id, who)
     store = request.app.state.store
     since = time.time() - max(1, min(days, 90)) * 86400
-    runs = [r for r in await store.list_runs(1000) if run_workspace(r) == who.workspace_id
-            and r["request"].get("project_id") == project_id and r["created_at"] >= since]
+    runs = [r for r in await store.list_runs(1000, workspace_id=who.workspace_id, project_id=project_id)
+            if r["created_at"] >= since]
     found = await knowledge.earlier_findings(store, who.workspace_id, project_id, limit=25)
     recent = [(r, f) for r, f in found if r["created_at"] >= since]
     items = await knowledge.items(store, who.workspace_id, project_id)

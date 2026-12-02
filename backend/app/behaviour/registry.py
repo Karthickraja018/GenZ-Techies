@@ -1,4 +1,5 @@
 """Digital Twin Registry: persistent identity, immutable versions, preset twins."""
+import hashlib
 import secrets
 import time
 
@@ -45,6 +46,13 @@ DEFAULT_WS = "default"
 def preset_id(workspace_id: str, preset: str) -> str:
     """The default workspace keeps the original preset ids; other workspaces get their own copies."""
     return preset if workspace_id == DEFAULT_WS else f"{workspace_id}_{preset}"
+
+
+def scoped_id(workspace_id: str, requested: str) -> str:
+    """The id of a twin whose id the caller asked for. Ids are stored once for the whole server, so the request is
+    combined with the workspace: another workspace asking for the same id gets a different twin, and cannot occupy
+    (or find out about) ids used elsewhere, such as another workspace's preset twins."""
+    return "twin_" + hashlib.sha256(f"{workspace_id}:{requested}".encode()).hexdigest()[:12]
 
 
 def workspace_of(twin: dict) -> str:

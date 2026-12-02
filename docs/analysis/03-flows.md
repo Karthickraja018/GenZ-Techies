@@ -44,17 +44,22 @@ sequenceDiagram
 
   U->>W: Create account (email, password, name, invite code or workspace name)
   W->>A: POST /api/auth/register
-  alt sign-up closed and no invite code
+  A->>S: sign-ups from this address in the last hour
+  alt 10 already
+    A-->>W: 429
+  else first account and BOOTSTRAP_CODE set, code not entered
+    A-->>W: 403 setup code needed
+  else sign-up closed (an account exists, ALLOW_SIGNUP not 1) and no invite code
     A-->>W: 403
   else email already used
     A-->>W: 409
   else with invite code
-    A->>S: find workspace by code hash, consume invite
+    A->>S: find workspace by code hash, claim the invitation (a record that can exist once)
     Note over A: role comes from the invitation
   else without invite code
     Note over A: first account ever takes workspace "default", later ones get a new workspace, role owner
   end
-  A->>S: save user (scrypt hash), workspace, session (token hash), audit
+  A->>S: claim the e-mail (unique), save user (scrypt hash), add member (checked update), session (token hash), audit
   A-->>W: token, expiry, user, workspaces
   W->>W: store token in localStorage
   W->>A: GET /api/auth/me
@@ -62,9 +67,11 @@ sequenceDiagram
 
   U->>W: Sign in
   W->>A: POST /api/auth/login
-  alt 5 failures for this email in 5 minutes
-    A-->>W: 429
-  else wrong email or password
+  A->>S: attempt counters
+  alt 5 failures for this email from this address in 5 minutes, or 30 from the address, or 60 an hour for the email
+    A-->>W: 429 with Retry-After
+  else wrong password, or no such email (a dummy hash is checked, so it takes as long)
+    A->>S: count the failure
     A-->>W: 401
   else correct
     A->>S: save new session
@@ -73,7 +80,8 @@ sequenceDiagram
 
   U->>W: Sign out
   W->>A: POST /api/auth/logout
-  A->>S: set session expiry to 0
+  A->>S: delete the session
+  Note over A: a password change ends every other session, and the hourly sweep removes expired sessions and counters
 ```
 
 ## 3. Request authorization
@@ -87,7 +95,7 @@ flowchart TB
   bearer -->|yes| sess{"Session exists and<br/>not expired?"}
   sess -->|no| e401b["401 session expired"]
   sess -->|yes| mem{"User belongs to<br/>any workspace?"}
-  mem -->|no| e403a["403 not a member of any workspace<br/>(blocks removed users: BUG-01)"]
+  mem -->|no| e403a["403 not a member of any workspace<br/>(me, join and create workspace still work)"]
   mem -->|yes| hdr{"X-Workspace given?"}
   hdr -->|"yes, not a member"| e403b["403"]
   hdr -->|"yes, member"| role["Principal with that role"]
@@ -122,15 +130,16 @@ sequenceDiagram
   alt new account
     N->>A: POST /api/auth/register with invite_code
   else existing account
-    N->>A: POST /api/workspaces/join?code=...
+    N->>A: POST /api/workspaces/join with {code} in the body
   end
-  A->>S: consume invite, add member
+  A->>S: claim the invitation, add member with a checked update (a concurrent edit is retried)
   O->>A: PATCH /api/workspaces/current/members/{id} (role)
   O->>A: DELETE /api/workspaces/current/members/{id}
   Note over A: a workspace must keep at least one owner
 ```
 
-A user removed from their only workspace cannot join, create a workspace or register again (BUG-01).
+A person removed from their only workspace can still sign in. `GET /api/auth/me` answers without a workspace and the app
+shows "You are not in a workspace", where they can join another with a code or create their own.
 
 ## 5. Applications and custom journeys
 
@@ -176,8 +185,8 @@ sequenceDiagram
   W->>A: journey, version, twins or personas, ids
   A->>A: validate participants (no duplicates, known)
   A->>S: resolve journey and project, must be active
-  A->>A: workspace has a key for roles decide and analyse, else 400
-  A->>S: count active runs, 3 or more gives 429
+  A->>A: workspace has a key for roles decide and analyse (its own, or the server's if the operator allows it), else 400
+  A->>S: runs waiting or running: 3 in this workspace, 10 on the server, and runs started in 24 hours: 40, else 429
   alt external application
     A->>A: application not archived, journey belongs to it, environment exists
     A->>T: preflight the start page
@@ -205,17 +214,20 @@ stateDiagram-v2
   queued --> cancelled : cancel
   running --> analyzing : participants finished
   running --> cancelled : cancel requested
-  running --> failed : exception, run timeout or stale heartbeat
+  running --> analyzing : run time limit reached (what was recorded is analysed)
+  running --> failed : exception or stale heartbeat
   analyzing --> done : findings saved
-  analyzing --> failed : every participant errored, no analysis possible, or stale heartbeat
+  analyzing --> cancelled : cancel requested while findings are written
+  analyzing --> failed : no session recorded a step, no analysis possible, or stale heartbeat
   done --> done : reanalyse
   done --> [*]
   failed --> [*]
   cancelled --> [*]
 ```
 
-A cancel request during `analyzing` is accepted but has no effect (BUG-03). Failed and cancelled runs keep their
-recorded steps and have no report.
+A cancel request is checked between actions while participants run and every 2 s while findings are written. Failed and
+cancelled runs keep their recorded steps and have no report. A run that hit the time limit finishes as `done`, its
+unfinished participants as `error`, and its report says it is partial.
 
 ## 8. Worker and run pipeline
 
@@ -234,28 +246,32 @@ sequenceDiagram
   Q->>P: execute_run
   P->>P: open token ledger, start 30 s heartbeat
   P->>S: load workspace API keys
-  P->>B: launch Chromium
+  opt external site
+    P->>P: start the egress proxy for this run
+  end
+  P->>B: launch Chromium (through the proxy on external sites)
   loop each participant, limited by MAX_CONCURRENT_PERSONAS
     B->>S: cancel requested?
     B->>L: decide next action (repeated per step)
     B->>S: save screenshots and steps as they happen
     B->>S: save participant result, network, console, ground truth
+    Note over P,B: a participant that fails outside the agent loop ends as an error, the others go on
   end
   alt cancel requested
     P->>S: status cancelled
-  else continue
+  else continue (also after RUN_TIMEOUT_S, with unfinished sessions marked error and the report partial)
     P->>S: status analyzing, summary
     opt twin run
       P->>S: store observations (pending) and metrics
     end
     P->>S: earlier issues of the project
-    P->>L: analyse, second opinion, merge, verify
+    P->>L: analyse, second opinion, merge, verify (at most ANALYSE_CONCURRENCY calls at once)
     P->>S: link findings to known issues
     P->>S: save report
     P->>L: group into clusters
     P->>S: status done, finding count
   end
-  Note over P,S: any exception sets status failed with the message
+  Note over P,S: any exception sets status failed with the message, a cancel while analysing sets cancelled
   P->>S: save token usage and screen notes
 ```
 
@@ -263,14 +279,17 @@ sequenceDiagram
 
 ```mermaid
 flowchart TB
-  init["New browser context<br/>viewport, zoom, keyboard mode, URL guard"] --> go["Open start page"]
-  go --> loop{"Step limit<br/>reached?"}
+  init["New browser context<br/>zoomed layout viewport, keyboard mode, URL guard, service workers off"] --> go["Open start page"]
+  go --> off0{"On another host?"}
+  off0 -->|yes| ab0["abandoned: left the tested site"]
+  off0 -->|no| loop
+  loop{"Step limit<br/>reached?"}
   loop -->|yes| ab["abandoned: step limit"]
   loop -->|no| stop{"Cancelled or<br/>time limit?"}
   stop -->|yes| err["error"]
   stop -->|no| goal0{"Goal already<br/>reached?"}
   goal0 -->|yes| done["completed"]
-  goal0 -->|no| obs["Observe page,<br/>take screenshot"]
+  goal0 -->|no| obs["Observe page (controls, frames, shadow DOM),<br/>on a page seen for the first time: axe and a Tab walk as evidence,<br/>take screenshot (twice if it times out, else go on without)"]
   obs --> dec["Model decides one action<br/>image only if new page, visible error<br/>or last click did nothing"]
   dec --> valid{"Valid reply?"}
   valid -->|"budget spent"| err
@@ -284,8 +303,10 @@ flowchart TB
   fin -->|"no, 1st time"| loop
   valid -->|"page action"| stale{"Page changed while<br/>deciding?"}
   stale -->|yes| skip["Record as stale"] --> loop
-  stale -->|no| exec["Execute, time it,<br/>watch for visible feedback"]
-  exec --> verify["Observe again: URL, new errors,<br/>no visible change, after screenshot"]
+  stale -->|no| exec["Execute, time it, watch for visible feedback.<br/>Keyboard-only: press Tab until the control has focus<br/>(fails if it is unreachable or focus gets stuck), then use keys"]
+  exec --> left{"On another host?"}
+  left -->|yes| ab3["abandoned: left the tested site"]
+  left -->|no| verify["Observe again: URL, new errors,<br/>no visible change, after screenshot"]
   verify --> goal1{"Goal reached?"}
   goal1 -->|yes| done
   goal1 -->|no| same{"Same action repeated<br/>to the limit?"}
@@ -293,8 +314,9 @@ flowchart TB
   same -->|no| loop
 ```
 
-Any unhandled browser, site or storage exception, including a screenshot timeout, ends the participant with `error`
-(BUG-04). A digital twin may not report a blocker on a page where it has not tried anything.
+A failed screenshot is tried twice and then skipped (the step has no picture); any other unhandled browser, site or
+storage exception ends the participant with `error`. A digital twin may not report a blocker on a page where it has not
+tried anything.
 
 ## 10. Target URL safety
 
@@ -302,14 +324,16 @@ Any unhandled browser, site or storage exception, including a screenshot timeout
 flowchart LR
   save["Save application"] --> shape["Syntax check<br/>no DNS lookup"]
   queue["Queue run or<br/>check environment"] --> pre["Preflight: up to 6 hops,<br/>each resolved and must be public"]
-  browse["During the run"] --> route["Playwright route handler<br/>resolves each host once per run"]
-  route -->|public| cont["Continue request"]
-  route -->|private| abort["Abort and record"]
-  cont -.->|"redirect, WebSocket"| gap["Not seen by the handler<br/>SEC-01"]
+  browse["During the run"] --> proxy["Egress proxy: every connection of the browser<br/>(pages, redirects, scripts, fetch, WebSocket, https tunnels)"]
+  proxy --> res["Resolve the host itself"]
+  res -->|"every address public"| conn["Connect to the checked address"]
+  res -->|"any address private"| abort["403 and record"]
+  browse --> route["Route handler: schemes, first-hop check"]
+  browse --> site["After each action: still on the tested site?<br/>no: the session ends"]
 ```
 
-The dotted path was reproduced: a redirect from an allowed host reached a blocked one and its page text was given to
-the participant.
+The proxy replaced a route handler that Playwright does not call for redirects or WebSockets (SEC-01). The proxy is
+off only when `ALLOW_PRIVATE_TARGETS=1` (a local demo).
 
 ## 11. LLM request routing
 
@@ -339,7 +363,7 @@ flowchart TB
 ```mermaid
 flowchart TB
   ev["Participant results<br/>events, network, console, ground truth"] --> dig["Digest per participant<br/>repeats collapsed, requests grouped"]
-  dig --> an["Analyse: one call per participant<br/>up to 2 screenshots"]
+  dig --> an["Analyse: one call per participant (at most 2 calls at once)<br/>up to 2 screenshots"]
   earlier["Earlier and known issues<br/>of the project"] --> an
   an --> chk{"Cited steps exist?"}
   chk -->|no| an
@@ -408,8 +432,9 @@ ones are carried into later briefings of the same project and journey with the r
 flowchart LR
   rep["Report and reviews"] --> md["Markdown<br/>GET /report"]
   rep --> csv["CSV<br/>GET /findings.csv"]
-  md --> html["HTML, escaped"] --> pdf["PDF printed by Chromium<br/>GET /report.pdf"]
-  rep --> pick["Pick accepted findings"] --> jira["POST /api/runs/{id}/jira<br/>one issue each"]
+  md -->|"links open the replay at the caller's origin"| link["Evidence links"]
+  md --> html["HTML, escaped, with a small screenshot per finding"] --> pdf["PDF printed by Chromium<br/>GET /report.pdf, one export at a time"]
+  rep --> pick["Pick accepted findings"] --> jira["POST /api/runs/{id}/jira<br/>one issue each, skipping those that have one"]
 ```
 
 ```mermaid
@@ -423,14 +448,16 @@ sequenceDiagram
   A->>A: https and public address required, token encrypted
   M->>A: POST /api/runs/{id}/jira (up to 25 finding ids)
   A->>A: Jira connected, all findings accepted
-  loop each finding
+  A->>A: findings that already have a ticket are skipped (unless again is true)
+  loop each remaining finding
     A->>J: POST /rest/api/3/issue
     J-->>A: key or error
+    A->>A: remember the key (jira_ticket record)
   end
   A-->>M: result per finding
 ```
 
-Created ticket keys are only written to the audit log, so exporting again creates duplicates (BUG-06).
+Each created ticket key is stored on its finding and shown in the findings list, so exporting again creates no duplicates.
 
 ## 16. Issue clusters
 
@@ -467,9 +494,12 @@ finding key.
 
 ## 17. Re-analysis
 
-`POST /api/runs/{id}/reanalyse` (API only, no screen): allowed for a `done` run with **no** reviews. It reloads the
-stored evidence, runs the findings pipeline with a new ledger of kind `reanalysis`, replaces the report, rebuilds
-clusters and updates the finding count. No browser starts. It runs inside the HTTP request (SCL-06).
+`POST /api/runs/{id}/reanalyse` (the "Analyse again" button on the run page): allowed for a `done` run with **no**
+reviews and no analysis already running. It answers `202` at once and a background job reloads the stored evidence,
+runs the findings pipeline with a new ledger of kind `reanalysis`, replaces the report, rebuilds clusters and updates
+the finding count. No browser starts. `GET /api/runs/{id}/reanalysis` reports `running`, `done` or `failed`; a job
+that shows no result after 15 minutes (the server restarted) is reported as failed. Known-issue links of the run are
+replaced, not added to.
 
 ## 18. Cancelling a run
 
@@ -479,7 +509,7 @@ flowchart TB
   s -->|queued| q["cancelled at once"]
   s -->|running| r["set cancel_requested"]
   r --> a["Agent checks before each step<br/>and before each participant"] --> end1["Run ends cancelled,<br/>evidence kept, no report"]
-  s -->|analyzing| z["flag set but never read:<br/>run ends done (BUG-03)"]
+  s -->|analyzing| z["flag set; the analysis is stopped<br/>within 2 s: run ends cancelled"] --> end1
   s -->|"done, failed, cancelled"| e["409"]
 ```
 
@@ -505,11 +535,12 @@ sequenceDiagram
   P->>P: briefing goes into every decision prompt as possibly outdated
   P->>S: earlier issues offered to the analysis as E1, E2, ...
   P->>S: matching finding keys add evidence to the known issue
-  P->>S: issues not seen are added to "not observed in"
+  P->>S: an issue not seen is added to "not observed in" only if this run did the same journey of the same application, a participant reached the issue's page, and no session failed or went unanalysed
   T2->>A: PATCH known issue to verified (run from that list, or own confirmation)
 ```
 
-The "not observed in" list does not check journey, application or whether the page was visited (BUG-02).
+A second analysis of the same run replaces its entries on an issue instead of adding to them, and an old "not observed"
+entry goes if the new report finds the issue.
 
 ```mermaid
 stateDiagram-v2

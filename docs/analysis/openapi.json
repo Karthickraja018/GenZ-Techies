@@ -113,8 +113,19 @@
     "/api/auth/me": {
       "get": {
         "summary": "Me",
+        "description": "Works without a workspace (`workspace_id` and `role` are then null), so a person who was removed from\ntheir only workspace can still sign in and then create or join another.",
         "operationId": "me_api_auth_me_get",
         "parameters": [
+          {
+            "name": "x-workspace",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Workspace"
+            }
+          },
           {
             "name": "authorization",
             "in": "header",
@@ -133,16 +144,6 @@
               "type": "string",
               "default": "",
               "title": "X-Run-Token"
-            }
-          },
-          {
-            "name": "x-workspace",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "X-Workspace"
             }
           }
         ],
@@ -190,16 +191,6 @@
               "default": "",
               "title": "X-Run-Token"
             }
-          },
-          {
-            "name": "x-workspace",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "X-Workspace"
-            }
           }
         ],
         "requestBody": {
@@ -220,6 +211,58 @@
                 "schema": {}
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Me",
+        "description": "Delete the signed-in account. A workspace where this person is the only member is deleted with everything in\nit; in any other they are removed (and cannot leave it without an owner).",
+        "operationId": "delete_me_api_auth_me_delete",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-run-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Run-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteAccount"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -257,16 +300,6 @@
               "type": "string",
               "default": "",
               "title": "X-Run-Token"
-            }
-          },
-          {
-            "name": "x-workspace",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "X-Workspace"
             }
           }
         ],
@@ -424,6 +457,68 @@
             }
           }
         }
+      },
+      "delete": {
+        "summary": "Delete Workspace",
+        "description": "Delete the workspace and everything in it for good: runs, evidence, projects, knowledge, stored keys, twins.\n`confirm` must be the workspace's name.",
+        "operationId": "delete_workspace_api_workspaces_current_delete",
+        "parameters": [
+          {
+            "name": "confirm",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "title": "Confirm"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-run-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Run-Token"
+            }
+          },
+          {
+            "name": "x-workspace",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Workspace"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/workspaces/current/invites": {
@@ -501,16 +596,6 @@
         "operationId": "join_api_workspaces_join_post",
         "parameters": [
           {
-            "name": "code",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 100,
-              "title": "Code"
-            }
-          },
-          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -529,18 +614,18 @@
               "default": "",
               "title": "X-Run-Token"
             }
-          },
-          {
-            "name": "x-workspace",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "X-Workspace"
-            }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinIn"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1898,6 +1983,67 @@
             }
           }
         }
+      },
+      "delete": {
+        "summary": "Delete Run",
+        "description": "Remove a finished run for good: its evidence, screenshots, findings, reviews and clusters. Knowledge items\nthat cite it stay (they are the team's notes); they keep the run id as plain text.",
+        "operationId": "delete_run_api_runs__run_id__delete",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-run-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Run-Token"
+            }
+          },
+          {
+            "name": "x-workspace",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Workspace"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/runs/{run_id}/cancel": {
@@ -2702,8 +2848,75 @@
     "/api/runs/{run_id}/reanalyse": {
       "post": {
         "summary": "Reanalyse",
-        "description": "Write the findings again from the stored evidence (no browser, no new decisions).",
+        "description": "Write the findings again from the stored evidence (no browser, no new decisions). Runs in the background:\npoll `GET /api/runs/{run_id}/reanalysis`. One at a time per run.",
         "operationId": "reanalyse_api_runs__run_id__reanalyse_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-run-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Run-Token"
+            }
+          },
+          {
+            "name": "x-workspace",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Workspace"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}/reanalysis": {
+      "get": {
+        "summary": "Reanalysis Status",
+        "operationId": "reanalysis_status_api_runs__run_id__reanalysis_get",
         "parameters": [
           {
             "name": "run_id",
@@ -4341,6 +4554,77 @@
                 "schema": {}
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Project",
+        "description": "Remove a project and its knowledge items. A project that has runs is only deleted together with them\n(`delete_runs=true`): archive it instead to keep the history out of the way.",
+        "operationId": "delete_project_api_projects__project_id__delete",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "delete_runs",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Delete Runs"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-run-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Run-Token"
+            }
+          },
+          {
+            "name": "x-workspace",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Workspace"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -6000,6 +6284,75 @@
         }
       }
     },
+    "/api/llm/routing": {
+      "put": {
+        "summary": "Set Routing",
+        "description": "Choose which provider is tried first for screenshots and for text. The others stay behind it as fallback.",
+        "operationId": "set_routing_api_llm_routing_put",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-run-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Run-Token"
+            }
+          },
+          {
+            "name": "x-workspace",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Workspace"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Routing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/llm/keys": {
       "post": {
         "summary": "Add Key",
@@ -6218,6 +6571,75 @@
             "schema": {
               "type": "string",
               "title": "Key Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-run-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Run-Token"
+            }
+          },
+          {
+            "name": "x-workspace",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Workspace"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/metrics": {
+      "get": {
+        "summary": "Read Metrics",
+        "description": "Requests, latency and runs by state since the server started (runs: the newest 1,000 per state).",
+        "operationId": "read_metrics_api_metrics_get",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "json",
+              "title": "Format"
             }
           },
           {
@@ -6600,6 +7022,21 @@
         ],
         "title": "CreateTwin"
       },
+      "DeleteAccount": {
+        "properties": {
+          "current_password": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Current Password"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "current_password"
+        ],
+        "title": "DeleteAccount"
+      },
       "EditTwin": {
         "properties": {
           "profile": {
@@ -6639,6 +7076,15 @@
             "maxLength": 500,
             "minLength": 8,
             "title": "Base Url"
+          },
+          "allowed_hosts": {
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Allowed Hosts"
           }
         },
         "additionalProperties": false,
@@ -7029,6 +7475,12 @@
             "maxItems": 25,
             "minItems": 1,
             "title": "Finding Ids"
+          },
+          "again": {
+            "type": "boolean",
+            "title": "Again",
+            "description": "Create a new issue even for a finding that already has one.",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -7086,6 +7538,22 @@
           "project_key"
         ],
         "title": "JiraSettings"
+      },
+      "JoinIn": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "JoinIn"
       },
       "JourneyEdit": {
         "properties": {
@@ -7388,7 +7856,10 @@
             "type": "string",
             "enum": [
               "gemini",
-              "groq"
+              "groq",
+              "openai",
+              "anthropic",
+              "openrouter"
             ],
             "title": "Provider"
           },
@@ -7654,6 +8125,7 @@
             "type": "string",
             "maxLength": 60,
             "title": "Reviewer",
+            "description": "Ignored: the signed-in person's name is recorded.",
             "default": ""
           }
         },
@@ -7662,6 +8134,50 @@
           "status"
         ],
         "title": "Review"
+      },
+      "Routing": {
+        "properties": {
+          "image": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "gemini",
+                  "groq",
+                  "openai",
+                  "anthropic",
+                  "openrouter"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "gemini",
+                  "groq",
+                  "openai",
+                  "anthropic",
+                  "openrouter"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Routing",
+        "description": "The primary provider for each kind of request; null: no preference."
       },
       "StartRun": {
         "properties": {

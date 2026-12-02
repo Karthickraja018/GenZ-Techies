@@ -66,7 +66,8 @@ async def list_twins(request: Request, status: Literal["active", "archived"] | N
 async def create_twin(body: CreateTwin, request: Request, who: Principal = Depends(writer)):
     store = request.app.state.store
     await registry.ensure_presets(store, who.workspace_id)  # so preset ids cannot be taken first
-    twin = await registry.create(store, body.profile, body.id, workspace_id=who.workspace_id)
+    twin = await registry.create(store, body.profile, registry.scoped_id(who.workspace_id, body.id) if body.id else None,
+                                 workspace_id=who.workspace_id)
     if twin is None:
         raise HTTPException(409, "a twin with this id already exists")
     await audit(store, who, "twin.created", f"twin:{twin['id']}", body.profile.name)

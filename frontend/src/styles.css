@@ -403,6 +403,36 @@ details[open] > * + * { margin-top: 10px; }
 
 .sticky { position: sticky; top: var(--gap); }
 
+/* ---------- AI providers ---------- */
+/* the order models are tried, drawn as a planned route: the magenta course line from the first choice downwards */
+.routes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 18px 32px; }
+.routes > section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.routes select { width: 100%; }
+.route { list-style: none; margin: 0; padding: 0; }
+.route li { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 0 0 14px 30px; min-width: 0; }
+.route li:last-child { padding-bottom: 2px; }
+.route li::before { content: ""; box-sizing: border-box; position: absolute; left: 3px; top: 4px; width: 13px; height: 13px; border-radius: 50%; border: 3px solid var(--accent); background: var(--surface); }
+.route li:not(:last-child)::after, .route.continues li:last-child::after { content: ""; position: absolute; left: 8px; top: 20px; bottom: 1px; width: 3px; background: repeating-linear-gradient(180deg, var(--accent) 0 5px, transparent 5px 8px); }
+.route.continues li:last-child { padding-bottom: 14px; }
+/* the first choice is the waypoint flown to; the leg to its first backup is solid */
+.route.lead li:first-child::before { background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent); }
+.route.lead li:first-child:not(:last-child)::after { background: var(--accent); }
+.route.lead li:first-child code { font-weight: 700; }
+
+/* a list of providers beside the one being set up; both share one height */
+.providers { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: var(--gap); align-items: stretch; }
+.providers > * { min-width: 0; }
+.provider-list { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-panel); padding: 6px; }
+.provider-list ul { list-style: none; margin: 0; padding: 0; position: sticky; top: var(--gap); }
+.provider-list li + li { border-top: 1px solid var(--line); }
+.provider-list button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; align-items: center; width: 100%; text-align: left; font: inherit; color: var(--ink); background: none; border: 0; border-left: 4px solid transparent; padding: 10px 8px 10px 10px; cursor: pointer; }
+.provider-list button:hover { background: var(--raised); }
+.provider-list button[aria-current="true"] { background: var(--accent-soft); border-left-color: var(--accent); }
+.provider-list button:focus-visible { outline-offset: -3px; }
+.provider-list strong { font-family: var(--display); font-size: 0.9rem; }
+.provider-list button > .small, .provider-list .tag { grid-column: 1 / -1; justify-self: start; }
+.provider-list button[aria-current="true"] .tag { background: var(--surface); }
+
 /* ---------- sign-in ---------- */
 .auth { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); min-height: 100vh; }
 .auth-intro { background: var(--nav); color: var(--nav-ink); padding: clamp(24px, 4vw, 60px); display: flex; flex-direction: column; justify-content: space-between; gap: 24px; }
@@ -454,6 +484,11 @@ details[open] > * + * { margin-top: 10px; }
   .triage-index { position: static; max-height: 200px; }
   .finding { grid-template-columns: minmax(0, 1fr); }
   .sticky { position: static; }
+  .providers { grid-template-columns: minmax(0, 1fr); }
+  .provider-list ul { position: static; display: flex; flex-wrap: wrap; gap: 4px; }
+  .provider-list li { flex: 1 1 190px; }
+  .provider-list li + li { border-top: 0; }
+  .provider-list button { height: 100%; align-content: start; }
 }
 @media (max-width: 820px) {
   :root { --header-offset: 72px; }

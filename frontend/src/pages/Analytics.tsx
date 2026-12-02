@@ -48,7 +48,7 @@ export default function Analytics() {
       <div className="filters">
         {filter("project_id", "Project", projects.data?.map((p) => [p.id, p.name]) ?? [])}
         {filter("journey", "Journey", journeys.data?.map((j) => [j.id, j.name]) ?? [])}
-        {filter("version", "Version", [["v1", "v1"], ["v2", "v2"]])}
+        {filter("version", "Version", [...new Set([...(stats.data?.versions ?? []), ...(params.get("version") ? [params.get("version")!] : [])])].map((v) => [v, v]))}
         {filter("persona", "Participant", stats.data?.personas.map((p) => [p, name(p)]) ?? [])}
       </div>
       <Load from={stats}>

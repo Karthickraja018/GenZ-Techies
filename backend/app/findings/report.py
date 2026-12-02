@@ -2,6 +2,7 @@
 import csv
 import html
 import io
+import re
 from collections import Counter
 
 from .reviews import history
@@ -37,8 +38,16 @@ def render_csv(run_id: str, report: dict) -> str:
     return out.getvalue()
 
 
+def evidence_ref(finding: dict) -> str | None:
+    """'persona/step_03_after.jpg': the screenshot that shows a finding best (its first piece of evidence)."""
+    first = (finding.get("evidence") or [{}])[0]
+    return f"{first['persona']}/{first['screenshot']}" if first.get("screenshot") and first.get("persona") else None
+
+
 def render_md(run_id: str, report: dict, summary: list[dict], run: dict | None = None,
-              clusters: list[dict] | None = None) -> str:
+              clusters: list[dict] | None = None, app_url: str = "", image_markers: bool = False) -> str:
+    """`app_url` (e.g. https://app.example.com) turns evidence into links that open the step in the replay.
+    `image_markers` adds one line per finding that `render_html` replaces with the screenshot."""
     f = report["findings"]
     bands = Counter(x["priority_band"] for x in f)
     reviews = Counter(x["review_status"] for x in f)
@@ -75,9 +84,9 @@ def render_md(run_id: str, report: dict, summary: list[dict], run: dict | None =
     for x in f:
         ev = x["evidence"][0]
         comment = f" - {x['review_comment']}" if x.get("review_comment") else ""
-        links = ", ".join(f"{e['persona']} step {e['step']}: /screenshots/{run_id}/{e['screenshot']}"
-                          if e.get("screenshot") else f"{e['persona']} step {e['step']} (no screenshot)"
-                          for e in x["evidence"])
+        links = ", ".join(
+            f"[{e['persona']} step {e['step']}]({app_url}/runs/{run_id}/replay?persona={e['persona']}&step={e['step']})"
+            if app_url else f"{e['persona']} step {e['step']}" for e in x["evidence"])
         lines += [f"### {x['id']} [{x['priority_band'].upper()} {x['priority']}] {x['title']}", "",
                   f"- **Category:** {x['category']} | **Severity:** {x['severity']} "
                   f"| **Review:** {x['review_status']}{comment}",
@@ -85,8 +94,11 @@ def render_md(run_id: str, report: dict, summary: list[dict], run: dict | None =
                   f"- **Personas:** {', '.join(x['personas'])} | **Journey:** {x['journey']} | **Page:** {x['page']}",
                   f"- **Why:** {x['explanation']}", f"- **Suggested fix (not yet implemented):** {x['suggested_fix']}",
                   f"- **Business impact:** {x['business_impact_note']}",
-                  f"- **Evidence:** step {ev['step']}, `{ev['screenshot']}` ({x['detail']})",
-                  f"- **Evidence links (sign-in required):** {links}"]
+                  f"- **Evidence:** step {ev['step']} ({x['detail']})",
+                  f"- **Open in the replay (sign-in required):** {links}"
+                  if app_url else f"- **Evidence:** {links}; open run {run_id} in PersonaPilot to see the screens"]
+        if image_markers and (ref := evidence_ref(x)):
+            lines.append(f"![Evidence, {ev['persona']} step {ev['step']}](shot:{ref})")
         if x.get("agreement"):
             lines.append(f"- **Repeatability:** found in {x['agreement']['seen']} of {x['agreement']['of']} analyses")
         if x.get("verification"):
@@ -104,11 +116,19 @@ def render_md(run_id: str, report: dict, summary: list[dict], run: dict | None =
     return "\n".join(lines)
 
 
-def render_html(markdown: str) -> str:
-    """A plain printable page from the Markdown report (headings, lists, tables, paragraphs)."""
+def render_html(markdown: str, images: dict[str, str] | None = None) -> str:
+    """A plain printable page from the Markdown report (headings, lists, tables, paragraphs).
+    `images` maps a screenshot reference to a data: URL; the picture lines of the report show them."""
     out, table = [], False
     for raw in markdown.splitlines():
+        if raw.startswith("![") and "](shot:" in raw:
+            alt, _, ref = raw[2:].partition("](shot:")
+            if (src := (images or {}).get(ref.rstrip(")"))):
+                out.append(f'<figure><img src="{src}" alt="{html.escape(alt)}"><figcaption>{html.escape(alt)}</figcaption></figure>')
+            continue
         line = html.escape(raw)
+        for link in re.finditer(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", line):  # links the page itself wrote
+            line = line.replace(link.group(0), f'<a href="{link.group(2)}">{link.group(1)}</a>')
         for marker, tag in (("**", "strong"), ("`", "code")):
             parts = line.split(marker)
             line = "".join(p if i % 2 == 0 else f"<{tag}>{p}</{tag}>" for i, p in enumerate(parts))
@@ -138,5 +158,7 @@ def render_html(markdown: str) -> str:
             "body{font:11pt system-ui,sans-serif;color:#111;margin:0}h1{font-size:18pt}h2{font-size:14pt;margin-top:18pt}"
             "h3{font-size:11.5pt;margin:14pt 0 4pt;break-after:avoid}li{margin:2pt 0 2pt 14pt}"
             "table{border-collapse:collapse;width:100%}td{border:1px solid #bbb;padding:3pt 5pt;font-size:9.5pt}"
-            "code{font-size:9pt;overflow-wrap:anywhere}p,li{overflow-wrap:anywhere}</style></head><body>"
+            "code{font-size:9pt;overflow-wrap:anywhere}p,li{overflow-wrap:anywhere}"
+            "figure{margin:6pt 0 10pt;break-inside:avoid}img{max-width:100%;max-height:70mm;border:1px solid #bbb}"
+            "figcaption{font-size:8.5pt;color:#555}a{color:#0b4f9c}</style></head><body>"
             + "\n".join(out) + "</body></html>")

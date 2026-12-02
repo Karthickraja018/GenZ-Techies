@@ -1,7 +1,7 @@
 # Feature implementation matrix
 
-Status against [the specification](../personapilot_feature_specification_v2.md) on 2026-11-28, from a local Windows
-run of `python -m pytest -q tests` in `backend/` (see [STATUS.md](../STATUS.md) for the count) with **mock** decisions.
+Status against [the specification](./personapilot_feature_specification_v2.md) on 2026-11-28, from a local Windows
+run of `python -m pytest -q tests` in `backend/` (see [STATUS.md](../STATUS.md) for the count) with a **fake model** standing in for the LLM (the mock decider was removed on 2026-12-01).
 Nothing here was verified with a real LLM, a real Supabase project, a real Jira site or a deployed server.
 
 `EXISTS` built and covered by a test. `PARTIAL` some acceptance criteria unmet or untested. `MISSING` no code.
@@ -15,7 +15,7 @@ React app in a browser).
 
 | ID | Status | Tests | Note |
 |---|---|---|---|
-| HACK-01 Three personas, one journey | PARTIAL | P, N, X, E | Mock only. On v1 `buy` the impatient persona stops at its step cap; on v2 all three complete. No real-LLM run in this round |
+| HACK-01 Three personas, one journey | PARTIAL | P, N, X, E | Fake model only. On v1 `buy` the impatient persona stops at its step cap; on v2 all three complete. No real-LLM run in this round |
 | HACK-02 Step replay | EXISTS | P, X, E | |
 | HACK-03 Usability and accessibility findings | EXISTS | A, N, X | Includes real Tab-key walk, reflow, error association, network rules |
 | HACK-04 Prioritized report | EXISTS | P, X, E | Markdown, PDF, CSV |
@@ -81,7 +81,7 @@ React app in a browser).
 |---|---|---|---|
 | UX-02 to UX-10 | EXISTS | A, N, X | UX-06/07 are twin observations rather than findings |
 | UX-01 Labels | PARTIAL | | LLM judgement only, labelled as inference; needs a real LLM |
-| A11Y-01 to A11Y-10 | EXISTS | N, X | A11Y-01 via axe (inconclusive results reported); A11Y-04 real Tab presses on keyboard-only participants' pages |
+| A11Y-01 to A11Y-10 | EXISTS | N, X | Axe and a Tab walk run once per page as recorded evidence for the analysis (`A11Y_EVIDENCE`); they never create findings themselves. Keyboard-only participants reach controls with real Tab presses |
 
 ## M09 Findings and review
 
@@ -115,7 +115,7 @@ React app in a browser).
 
 | ID | Status | Tests | Note |
 |---|---|---|---|
-| HUMAN-01 to HUMAN-15 | EXISTS | X, E | Day-1 / Day-2 scenario tested end to end with mock decisions; the briefing reaching the LLM prompt is tested with a fake LLM |
+| HUMAN-01 to HUMAN-15 | EXISTS | X, E | Day-1 / Day-2 scenario tested end to end with a fake model; the briefing reaching the LLM prompt is tested with a fake LLM |
 
 ## M14 Network and invisible failures
 
@@ -127,7 +127,7 @@ React app in a browser).
 
 | ID | Status | Tests | Note |
 |---|---|---|---|
-| AGG-01 to AGG-14 | EXISTS | X, E | LLM text only for mixed clusters, one call per aggregation, none for mock runs or unchanged input |
+| AGG-01 to AGG-14 | EXISTS | X, E | LLM text only for mixed clusters, one call per aggregation, none for unchanged input |
 | AGG-15 Cross-campaign | PARTIAL | X | Recurring clusters per project and journey; no merged cross-run cluster review |
 
 ## Demo application

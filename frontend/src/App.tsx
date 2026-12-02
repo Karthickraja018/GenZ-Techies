@@ -24,6 +24,7 @@ import WorkspaceFindings from "./pages/WorkspaceFindings";
 import { ErrorBoundary, OfflineNote, Toaster } from "./feedback";
 import { useBusy } from "./hooks";
 import { Icon, Mark } from "./icons";
+import NoWorkspace from "./pages/NoWorkspace";
 import { useSession } from "./session";
 import { Empty, Page } from "./ui";
 import { JumpButton, ThemeSwitch } from "./chrome";
@@ -57,6 +58,7 @@ export default function App() {
     );
   }
   if (!me) return <Auth />;
+  if (!me.workspace_id) return <NoWorkspace />;
   return (
     <div className="shell">
       {busy && <div className="busy-bar" aria-hidden="true" />}

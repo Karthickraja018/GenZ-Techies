@@ -93,7 +93,9 @@ def test_review_history_is_append_only_and_exported(api):
     api.patch(url, json={"status": "pending", "reviewer": "ben"}, headers=AUTH)
     api.patch(url, json={"status": "accepted", "comment": "reproduced", "reviewer": "cy"}, headers=AUTH)
     finding = api.get("/api/runs/run1/findings").json()["findings"][0]
-    assert finding["review_status"] == "accepted" and finding["reviewer"] == "cy"
+    # the name recorded is the signed-in caller's (here the service token), never one the client sends
+    assert finding["review_status"] == "accepted" and finding["reviewer"] == "service token"
+    assert {h["reviewer"] for h in finding["review_history"]} == {"service token"}
     assert [h["status"] for h in finding["review_history"]] == ["rejected", "pending", "accepted"]
     assert finding["review_history"][0]["comment"] == "not a bug"
 
