@@ -6,6 +6,7 @@ import { useSession } from "../session";
 import type { Application, JourneyDef } from "../types";
 import { Busy, Card, Empty, ErrorNote, Field, Load, Page, Tag, when } from "../ui";
 import { LatestRuns } from "./Runs";
+import { AdvancedLink, JourneyWizard } from "../components/JourneyWizard";
 
 export function Journeys() {
   const { canWrite } = useSession();
@@ -188,10 +189,19 @@ export function JourneyEditor() {
   const [params] = useSearchParams();
   const existing = useApi<JourneyDef>(journeyId ? `/api/journeys/${journeyId}` : null, undefined, true);
   const apps = useApi<Application[]>("/api/applications");
+  const navigate = useNavigate();
+  const manual = params.get("form") === "1";
+  const formLink = `/journeys/new?${new URLSearchParams({ ...(params.get("application") ? { application: params.get("application")! } : {}), form: "1" })}`;
   return (
     <Page
       title={journeyId ? "Edit journey" : "Create journey"}
-      intro={journeyId ? "Saving adds a version; runs keep the version they used." : undefined}
+      intro={
+        journeyId
+          ? "Saving adds a version; runs keep the version they used."
+          : manual
+            ? undefined
+            : "A journey is the task testers try to complete. Describe it in plain words: we look at the site and draft the details for you to check."
+      }
       back={journeyId ? { to: `/journeys/${journeyId}`, label: "Journey" } : { to: "/journeys", label: "Journeys" }}
     >
       {journeyId ? (
@@ -203,8 +213,13 @@ export function JourneyEditor() {
               <Empty>
                 Register an application first: custom journeys run against your own environments. <Link to="/applications/new">Register an application</Link>
               </Empty>
-            ) : (
+            ) : manual ? (
               <JourneyForm apps={list} initialApp={params.get("application") ?? list[0].id} />
+            ) : (
+              <>
+                <JourneyWizard apps={list} initialApp={params.get("application") ?? list[0].id} onSaved={(j) => navigate(`/journeys/${j.id}`)} />
+                <AdvancedLink to={formLink} />
+              </>
             )
           }
         </Load>

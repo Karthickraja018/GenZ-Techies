@@ -594,3 +594,42 @@ export interface AuditEvent {
   resource: string;
   detail: string;
 }
+
+/** `POST /api/applications/{id}/environments/{env}/scan`: a read-only look at the site, to draft a journey from. */
+export interface ScannedPage {
+  path: string;
+  title: string;
+  headings: string[];
+  forms: { fields: { name: string; type: string }[]; submit: string }[];
+  links: { path: string; text: string }[];
+  buttons: string[];
+}
+
+export interface SiteScan {
+  ok: boolean;
+  reason?: string;
+  start?: string;
+  pages: ScannedPage[];
+  notes?: string[];
+  seconds?: number;
+}
+
+export interface JourneyDraft {
+  name: string;
+  goal: string;
+  start_path: string;
+  finish_path: string;
+  success: { url_contains: string; text_contains: string; selector: string };
+  test_data: Record<string, string>;
+  max_steps: number;
+  expected_max_pages: number | null;
+  explanation: string;
+}
+
+export interface SuccessCheck {
+  ok: boolean;
+  matched: boolean;
+  url: string;
+  failed: string[];
+  reason?: string;
+}

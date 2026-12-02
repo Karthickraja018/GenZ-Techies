@@ -149,6 +149,8 @@ Project: `{id, workspace_id, name, description, client_label, archived, created_
 | `GET /api/applications/{app_id}` | any | | application | 404 |
 | `PATCH /api/applications/{app_id}` | writer | `name?, description?, environments?, archived?` | application | 400, 404, 422 |
 | `POST /api/applications/{app_id}/environments/{env_id}/check` | any | query `path` | preflight | 404 |
+| `POST /api/applications/{app_id}/environments/{env_id}/scan` | writer | `{start_path?}` | `{ok, pages[{path, title, headings, forms, links, buttons}], notes, blocked, seconds}`; read only, up to 8 pages, 25 s | 404, 422 absolute path, 429 a scan is running |
+| `POST /api/applications/{app_id}/environments/{env_id}/check-success` | writer | `{path, success}` | `{ok, matched, url, failed[], reason}` | 404, 429 |
 
 ```json
 {"name": "Store", "project_id": null, "description": "",
@@ -169,6 +171,7 @@ Preflight: `{ok, url, status?, ms?, content_type?, reason?}`; it answers `200` e
 | `GET /api/personas` | any | | 3 preset personas | |
 | `GET /api/journeys` | any | `application_id`, `include_inactive` | built-in and custom | |
 | `POST /api/journeys` | writer | journey | 201 | 404 application |
+| `POST /api/journeys/draft` | writer | `{application_id, description (5-500), pages[] from a scan}` | `{draft, model, status}`, not saved; start page is one of the scanned pages | 400 no key, 404, 502 |
 | `GET /api/journeys/{journey_id}` | any | | journey plus `history[]` | 404 |
 | `PATCH /api/journeys/{journey_id}` | writer | journey plus `change_reason` (1-300), `expected_version` | new version | 400 built-in or moved, 409 changed |
 | `POST /api/journeys/{journey_id}/status` | writer | `{active}` | journey | 400 built-in, 404 |

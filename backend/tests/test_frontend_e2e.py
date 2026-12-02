@@ -240,6 +240,8 @@ def test_whole_product(site):
         button("Check now").click()
         expect(page.get_by_role("status").filter(has_text="reachable")).to_be_visible()
         page.get_by_role("link", name="Add journey").click()
+        expect(page.get_by_role("button", name="Look at the site")).to_be_visible()  # the guided wizard comes first
+        page.get_by_role("link", name="Fill in the full form instead").click()
         page.get_by_label("Name", exact=True).fill("Sign up")
         page.get_by_label(re.compile("^Goal")).fill("Create an account on the shop.")
         page.get_by_label("Start path").fill("register.html")
@@ -272,7 +274,7 @@ def test_whole_product(site):
             button(tab).click()
             settled()
         page.get_by_role("link", name="Edit (new version)").click()
-        page.get_by_label("Description", exact=True).fill("Hurries through checkout")
+        page.get_by_label("Who is this person? (optional)").fill("Hurries through checkout")
         page.get_by_label("Why are you changing it?").fill("Clearer description")
         button("Save as version 2").click()
         expect(page.get_by_role("heading", name="Version 2")).to_be_visible()
@@ -282,9 +284,13 @@ def test_whole_product(site):
         button("Draft profile").click()
         expect(page.get_by_role("alert").filter(has_text="no LLM API key")).to_be_visible()  # honest without a key
         problems[:] = [x for x in problems if "status of 400" not in x]  # the browser logs that expected 400
+        page.get_by_role("button", name=re.compile("^Keyboard-only user")).click()  # a template fills the form
+        expect(page.get_by_text(re.compile("using only the keyboard"))).to_be_visible()
+        page.get_by_label("Phone").check()
+        expect(page.get_by_text(re.compile("uses a phone"))).to_be_visible()
         page.goto(f"{web}/twins/impatient")
         page.get_by_role("link", name="Duplicate").click()
-        button("Create twin").click()
+        button("Create tester").click()
         heading(re.compile(r"\(copy\)"))
         button("Archive").click()
         expect(page.get_by_text("Archived: this twin cannot be chosen")).to_be_visible()
@@ -368,7 +374,7 @@ def test_whole_product(site):
         screens = ("/", "/projects", "/projects/new", f"/projects/{ids['project']}", f"/knowledge/{ids['knowledge']}",
                    "/applications", "/applications/new", f"/applications/{ids['app']}", "/journeys", f"/journeys/{ids['journey']}", "/journeys/new", "/runs",
                    "/runs/new", f"/runs/{a}", f"/runs/{a}/replay", f"/runs/{a}/findings", f"/runs/{a}/clusters",
-                   f"/runs/{day2}", f"/runs/{external}", "/findings", "/twins", "/twins/new",
+                   f"/runs/{day2}", f"/runs/{external}", "/findings", "/twins", "/twins/new", "/start",
                    "/twins/impatient?tab=observations", "/analytics", f"/compare?a={a}&b={b}", "/ai-providers",
                    "/settings", "/audit")
         for scheme in ("light", "dark"):

@@ -16,7 +16,7 @@ from .auth import Principal, Strict, audit, owner, principal
 
 router = APIRouter()
 MAX_KEYS = 20  # per provider and workspace
-ROLES = ("decide", "analyse", "verify", "write", "persona")  # the roles the application calls
+ROLES = ("decide", "analyse", "verify", "write", "persona", "journey")  # the roles the application calls
 # the task whose order stands for each kind of request: writing findings from screenshots, and merging them
 ROUTES = {"image": "analyse", "text": "write"}
 ProviderId = Literal[tuple(llm_keys.PROVIDERS)]

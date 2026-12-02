@@ -1,14 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { post } from "../api";
-import { useAction, useApi } from "../hooks";
-import type { Application, JourneyDef, LlmSetup, Persona, Preflight, Project, Status, Twin } from "../types";
+import { useAction, useApi, useRunModels } from "../hooks";
+import type { Application, JourneyDef, Persona, Preflight, Project, Status, Twin } from "../types";
 import { Badge, Busy, Card, ErrorNote, Field, Load, Page, Tag } from "../ui";
 
 export default function NewRun() {
   const [params] = useSearchParams();
   const status = useApi<Status>("/api/status");
-  const llm = useApi<LlmSetup>("/api/llm"); // includes the keys saved in this workspace
+  const { llm, lanes, ready: llmReady, rpm } = useRunModels();
   const journeys = useApi<JourneyDef[]>("/api/journeys");
   const apps = useApi<Application[]>("/api/applications");
   const personas = useApi<Persona[]>("/api/personas");
@@ -33,10 +33,6 @@ export default function NewRun() {
   const env = app?.environments.find((e) => e.id === environment) ?? app?.environments[0];
   const forTarget = (journeys.data ?? []).filter((j) => j.application_id === target);
   const journey = forTarget.find((j) => j.id === chosenJourney) ?? forTarget.find((j) => j.id === "buy") ?? forTarget[0];
-  // the ready models for choosing steps, in the order tried: the primary screenshot provider's first
-  const order = llm.data?.routes.image[llm.data.routing.image ?? "default"] ?? [];
-  const lanes = order.flatMap((lane) => llm.data!.models.filter((m) => m.lane === lane && m.ready && m.roles.includes("decide")));
-  const llmReady = lanes.length > 0 && !!llm.data?.models.some((m) => m.ready && m.roles.includes("analyse"));
   const options =
     kind === "twins"
       ? (twins.data ?? []).map((t) => ({ id: t.id, name: t.profile.name, note: `${t.profile.goals.primary} (version ${t.current_version})`, steps: t.profile.limits.max_steps }))
@@ -47,8 +43,6 @@ export default function NewRun() {
 
   // upper bound: every participant uses its whole step budget (one LLM decision per step)
   const decisions = options.filter((o) => chosen.includes(o.id)).reduce((n, o) => n + Math.min(o.steps, journey?.max_steps ?? 60), 0);
-  // a step in a real browser plus the model's reply takes seconds, however high the provider's limit is
-  const rpm = llmReady ? Math.min(12, Math.max(1, lanes[0].rpm)) : 10;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();

@@ -119,20 +119,42 @@ def _now_ms() -> int:
     return int(time.time() * 1000)
 
 
+async def unmet_conditions(page: Page, success: dict, *, stop_early: bool = True) -> list[str]:
+    """The success rules this page does not meet ([] means the goal is reached). Rules are checked in a fixed order;
+    with stop_early the first unmet rule ends the check. An error (navigation in progress, invalid selector) counts
+    as unmet."""
+    rules = [
+        ("url_contains", lambda: success["url_contains"] in page.url),
+        ("js", lambda: page.evaluate(success["js"])),
+        ("text_contains", lambda: _contains_text(page, success["text_contains"])),
+        ("selector", lambda: _has_selector(page, success["selector"])),
+    ]
+    unmet = []
+    for name, check in rules:
+        if name != "url_contains" and not success.get(name):
+            continue
+        try:
+            result = check()
+            ok = bool(await result) if asyncio.iscoroutine(result) else bool(result)
+        except Exception:
+            ok = False
+        if not ok:
+            unmet.append(name)
+            if stop_early:
+                break
+    return unmet
+
+
+async def _contains_text(page: Page, text: str) -> bool:
+    return text in await page.locator("body").inner_text()
+
+
+async def _has_selector(page: Page, selector: str) -> bool:
+    return bool(await page.locator(selector).count())
+
+
 async def _reached_goal(page: Page, journey: dict) -> bool:
-    success = journey["success"]
-    try:
-        if success["url_contains"] not in page.url:
-            return False
-        if success.get("js") and not await page.evaluate(success["js"]):
-            return False
-        if success.get("text_contains") and success["text_contains"] not in await page.locator("body").inner_text():
-            return False
-        if success.get("selector") and not await page.locator(success["selector"]).count():
-            return False
-    except Exception:  # navigation in progress or an invalid selector: not reached (yet)
-        return False
-    return True
+    return not await unmet_conditions(page, journey["success"])
 
 
 async def _signature(page: Page) -> str | None:
