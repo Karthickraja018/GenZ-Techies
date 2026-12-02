@@ -142,7 +142,7 @@
 .report { margin: 0; padding: var(--space-4); max-height: 60vh; overflow: auto; overscroll-behavior: contain; white-space: pre-wrap; font-size: var(--text-sm); line-height: 1.6; color: var(--foreground-secondary); background: var(--background); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 
 /* ---------- compare ---------- */
-.delta { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-sm); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--tone-fg, var(--muted-foreground)); }
+.delta { white-space: nowrap; display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-sm); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--tone-fg, var(--muted-foreground)); }
 .compare-runs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: var(--space-4); }
 .compare-side { display: flex; flex-direction: column; gap: 2px; padding: var(--space-3) var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .compare-side .label { font-size: var(--text-xs); font-weight: 500; color: var(--muted-foreground); }

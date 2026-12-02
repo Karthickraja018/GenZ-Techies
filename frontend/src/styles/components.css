@@ -225,7 +225,7 @@ a.stat:hover .stat-label { color: var(--foreground-secondary); }
 
 /* the route a participant took: its length is the steps taken, its end marker the outcome */
 .trace { display: flex; align-items: center; min-width: 0; height: 14px; }
-.trace-line { height: 2px; min-width: 6px; background: var(--border-strong); }
+.trace-line { height: 2px; min-width: 6px; background: var(--control-border); }
 .seg-end { width: 10px; height: 10px; flex: none; margin-left: 3px; border-radius: 50%; background: var(--tone); }
 .seg-end.t-warning, .seg-end.t-serious, .seg-end.t-danger { border-radius: 2px; transform: rotate(45deg) scale(0.9); }
 .mini .trace { height: 8px; }
@@ -251,6 +251,8 @@ td .meta, td .muted.small { font-size: var(--text-xs); }
 .list li:first-child { padding-top: 0; }
 .list li:last-child { border-bottom: 0; padding-bottom: 0; }
 .list li > a { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+/* a tag that leads a row gets one width, so the text after it lines up down the list */
+.list li > .tag:first-child { flex: 0 0 4.75rem; text-align: center; }
 
 .facts { display: grid; grid-template-columns: minmax(110px, max-content) 1fr; gap: var(--space-2) var(--space-6); margin: 0; }
 .facts dt { font-size: var(--text-sm); font-weight: 500; color: var(--muted-foreground); }
