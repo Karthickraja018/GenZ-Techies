@@ -59,13 +59,16 @@ a {
   transition: color var(--duration-hover) var(--ease);
 }
 a:hover { color: var(--primary-hover); text-decoration: underline; text-underline-offset: 3px; }
-p a:not(.button), dd a:not(.button), .note a:not(.button), .empty a:not(.button), .hint a, summary a, .muted a:not(.button) {
+/* a link that shares its table cell with other text (e.g. a date under it) is text too */
+p a:not(.button), dd a:not(.button), .note a:not(.button), .empty a:not(.button), .hint a, summary a, .muted a:not(.button),
+td > a:not(.button, :only-child) {
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
   text-underline-offset: 3px;
 }
-p a:not(.button):hover, dd a:not(.button):hover, .note a:not(.button):hover, .empty a:not(.button):hover, .hint a:hover, summary a:hover, .muted a:not(.button):hover { text-decoration-color: currentColor; }
+p a:not(.button):hover, dd a:not(.button):hover, .note a:not(.button):hover, .empty a:not(.button):hover, .hint a:hover, summary a:hover, .muted a:not(.button):hover,
+td > a:not(.button, :only-child):hover { text-decoration-color: currentColor; }
 /* names of records are the main thing in a row: neutral until pointed at */
 td:first-child > a, .list li > a, h2 a, .entity { color: var(--foreground); font-weight: 500; }
 td:first-child > a:hover, .list li > a:hover, h2 a:hover, a.entity:hover { color: var(--primary-hover); }
