@@ -68,10 +68,18 @@ td > a:not(.button, :only-child) {
   text-underline-offset: 3px;
 }
 p a:not(.button):hover, dd a:not(.button):hover, .note a:not(.button):hover, .empty a:not(.button):hover, .hint a:hover, summary a:hover, .muted a:not(.button):hover,
-td > a:not(.button, :only-child):hover { text-decoration-color: currentColor; }
+td > a:not(.button, :only-child):hover, td:not(:first-child, .actions) > a:hover { text-decoration-color: currentColor; }
+/* a link beside other text in a table cell (the run and the known issue in a findings row) is underlined too */
+td:not(:first-child, .actions) > a {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 3px;
+}
+td:not(:first-child, .actions) > a:hover { text-decoration-color: currentColor; }
 /* names of records are the main thing in a row: neutral until pointed at */
-td:first-child > a, .list li > a, h2 a, .entity { color: var(--foreground); font-weight: 500; }
-td:first-child > a:hover, .list li > a:hover, h2 a:hover, a.entity:hover { color: var(--primary-hover); }
+td:first-child > a, .list li > a, .review-body a, h2 a, .entity { color: var(--foreground); font-weight: 500; }
+td:first-child > a:hover, .list li > a:hover, .review-body a:hover, h2 a:hover, a.entity:hover { color: var(--primary-hover); }
 
 /* ---------- focus: always visible for the keyboard ---------- */
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
