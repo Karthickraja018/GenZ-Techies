@@ -24,7 +24,7 @@ import Twins from "./pages/Twins";
 import WorkspaceFindings from "./pages/WorkspaceFindings";
 import { ErrorBoundary, OfflineNote, Toaster } from "./feedback";
 import { useBusy } from "./hooks";
-import { Icon, Mark } from "./icons";
+import { Icon, Logo, Mark } from "./icons";
 import NoWorkspace from "./pages/NoWorkspace";
 import { useSession } from "./session";
 import { Empty, IconButton, Page, Tooltip } from "./ui";
@@ -90,7 +90,7 @@ export default function App() {
     return (
       <div className="splash" role="status">
         <div>
-          <Mark size={40} />
+          <Mark size={72} />
           <span className="loading-label">
             <span className="spinner" aria-hidden="true" />
             Loading…
@@ -109,8 +109,7 @@ export default function App() {
       </a>
       <header className="mobilebar">
         <Link to="/" className="brand">
-          <Mark />
-          <span>PersonaPilot</span>
+          <Logo height={32} />
         </Link>
         <button
           ref={openerRef}
@@ -127,9 +126,9 @@ export default function App() {
       {menuOpen && <div className="scrim" aria-hidden="true" onClick={() => setMenuOpen(false)} />}
       <nav className="side" id="sidebar" aria-label="Main" data-open={menuOpen}>
         <div className="side-top">
-          <Link to="/" className="brand">
-            <Mark />
-            <span className="brand-name">PersonaPilot</span>
+          <Link to="/" className="brand" aria-label="PersonaPilot home">
+            <Logo height={40} alt="" />
+            <Mark size={32} className="brand-icon" />
           </Link>
           <IconButton
             className="collapse-toggle"

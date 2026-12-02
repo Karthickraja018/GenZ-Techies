@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { post } from "../api";
 import { useAction } from "../hooks";
-import { Mark } from "../icons";
+import { Logo } from "../icons";
 import { useSession } from "../session";
 import { Busy, ErrorNote, Field } from "../ui";
 
@@ -60,8 +60,7 @@ export default function Auth() {
     <main id="main" className="auth">
       <section className="auth-intro" aria-label="About PersonaPilot">
         <span className="brand">
-          <Mark size={28} />
-          PersonaPilot
+          <Logo height={64} />
         </span>
         <p className="auth-headline">See where each kind of user gets stuck, before release.</p>
         <p>
@@ -84,8 +83,7 @@ export default function Auth() {
       <div className="auth-panel">
       <div className="card auth-card">
         <p className="brand-dark">
-          <Mark size={24} />
-          PersonaPilot
+          <Logo height={44} />
         </p>
         <h1>{mode === "login" ? "Sign in" : "Create account"}</h1>
         <p className="muted">

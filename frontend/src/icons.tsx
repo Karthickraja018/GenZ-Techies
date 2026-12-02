@@ -169,13 +169,38 @@ export function Icon({ name, size = 16 }: { name: keyof typeof PATHS | string; s
   );
 }
 
-/** The product mark: a ring (the participant) on a rounded tile. Its colours come from the design tokens (layout.css). */
-export function Mark({ size = 24 }: { size?: number }) {
+/*
+ * Brand artwork, served from public/brand. Both files are transparent PNGs cut from the supplied logos, so they sit
+ * directly on the dark surfaces with no box around them.
+ */
+
+/** The logo on its own: a browser window with a participant in focus and a pointer orbiting it. Decorative by default. */
+export function Mark({ size = 24, className = "", alt = "" }: { size?: number; className?: string; alt?: string }) {
   return (
-    <svg className="brand-mark" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-      <rect className="tile" width="32" height="32" rx="8" />
-      <circle className="ring" cx="16" cy="16" r="7" strokeWidth="3" />
-      <circle className="dot" cx="16" cy="16" r="2" />
-    </svg>
+    <img
+      className={`brand-mark ${className}`.trim()}
+      src="/brand/personapilot-mark.png"
+      width={size}
+      height={size}
+      alt={alt}
+      decoding="async"
+    />
+  );
+}
+
+/** Width over height of the lockup image (public/brand/personapilot-logo.png). */
+const LOGO_RATIO = 720 / 177;
+
+/** The logo with the PersonaPilot name and "AI user testing platform" line. `height` is in CSS pixels. */
+export function Logo({ height = 40, className = "", alt = "PersonaPilot" }: { height?: number; className?: string; alt?: string }) {
+  return (
+    <img
+      className={`brand-logo ${className}`.trim()}
+      src="/brand/personapilot-logo.png"
+      width={Math.round(height * LOGO_RATIO)}
+      height={height}
+      alt={alt}
+      decoding="async"
+    />
   );
 }

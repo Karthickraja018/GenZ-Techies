@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { post } from "../api";
 import { useAction } from "../hooks";
-import { Mark } from "../icons";
+import { Logo } from "../icons";
 import { useSession } from "../session";
 import { Busy, ErrorNote, Field } from "../ui";
 
@@ -21,9 +21,8 @@ export default function NoWorkspace() {
     <main id="main" className="auth">
       <div className="auth-panel">
         <div className="card auth-card">
-          <p className="brand-dark">
-            <Mark size={24} />
-            PersonaPilot
+          <p className="brand-dark brand-always">
+            <Logo height={44} />
           </p>
           <h1>You are not in a workspace</h1>
           <p className="muted">

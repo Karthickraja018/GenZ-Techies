@@ -37,11 +37,10 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 100vh; }
 .side-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); height: 56px; padding: 0 var(--space-3) 0 var(--space-4); flex: none; }
 .brand { display: inline-flex; align-items: center; gap: 10px; min-width: 0; color: var(--foreground); font-weight: 600; letter-spacing: -0.01em; text-decoration: none; }
 .brand:hover { color: var(--foreground); text-decoration: none; }
-.brand-mark { flex: none; }
-.brand-mark .tile { fill: var(--primary); }
-.brand-mark .ring { stroke: var(--primary-foreground); fill: none; }
-.brand-mark .dot { fill: var(--primary-foreground); }
-.brand-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* brand artwork (public/brand): the lockup carries the name; the bare mark replaces it where the sidebar is collapsed */
+.brand-mark, .brand-logo { display: block; flex: none; max-width: 100%; object-fit: contain; }
+.brand-logo { width: auto; }
+.brand-icon { display: none; }
 
 .side-search { padding: 0 var(--space-3) var(--space-3); flex: none; }
 .jump {
@@ -81,7 +80,8 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 100vh; }
 
 /* collapsed to icons: the text stays in the page for screen readers, and a tooltip names each item */
 @media (min-width: 821px) {
-  .shell[data-collapsed="true"] .brand-name,
+  .shell[data-collapsed="true"] .side .brand-logo { display: none; }
+  .shell[data-collapsed="true"] .side .brand-icon { display: block; }
   .shell[data-collapsed="true"] .nav-label,
   .shell[data-collapsed="true"] .jump span,
   .shell[data-collapsed="true"] .jump kbd,
