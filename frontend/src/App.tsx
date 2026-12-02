@@ -13,6 +13,7 @@ import { JourneyDetail, JourneyEditor, Journeys } from "./pages/Journeys";
 import { KnowledgeItem } from "./pages/Knowledge";
 import NewRun from "./pages/NewRun";
 import { NewProject, ProjectDetail, Projects } from "./pages/Projects";
+import QuickStart from "./pages/QuickStart";
 import Replay from "./pages/Replay";
 import RunDetail from "./pages/RunDetail";
 import Runs from "./pages/Runs";
@@ -31,7 +32,7 @@ import { JumpButton } from "./chrome";
 
 const NAV: [string, [to: string, label: string, icon: string][]][] = [
   ["Workspace", [["/", "Dashboard", "dashboard"], ["/projects", "Projects", "projects"], ["/applications", "Applications", "applications"], ["/journeys", "Journeys", "journeys"]]],
-  ["Testing", [["/runs/new", "New test run", "play"], ["/runs", "Runs and reports", "runs"], ["/findings", "All findings", "findings"]]],
+  ["Testing", [["/start", "Quick start", "play"], ["/runs/new", "New test run", "play"], ["/runs", "Runs and reports", "runs"], ["/findings", "All findings", "findings"]]],
   ["Intelligence", [["/twins", "Digital twins", "twins"]]],
   ["Analytics", [["/analytics", "Analytics and heatmap", "analytics"], ["/compare", "Compare runs", "compare"]]],
   ["System", [["/ai-providers", "AI providers", "key"], ["/settings", "Settings", "settings"], ["/audit", "Activity log", "activity"]]],
@@ -206,6 +207,7 @@ export default function App() {
           <Route path="/journeys/:journeyId" element={<JourneyDetail />} />
           <Route path="/journeys/:journeyId/edit" element={<JourneyEditor />} />
           <Route path="/runs" element={<Runs />} />
+          <Route path="/start" element={<QuickStart />} />
           <Route path="/runs/new" element={<NewRun />} />
           <Route path="/runs/:runId" element={<RunDetail />} />
           <Route path="/runs/:runId/replay" element={<Replay />} />

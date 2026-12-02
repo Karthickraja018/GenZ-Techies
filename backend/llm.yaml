@@ -194,6 +194,9 @@ roles:
   persona: [groq_gpt_oss_120b, gemini_lite, groq_gpt_oss_20b, gemini_lite_31, groq_qwen,
             openai_luna, openai_sol, anthropic_opus, anthropic_sonnet, anthropic_haiku,
             openrouter_gemini, openrouter_qwen, openrouter_gemma]
+  journey: [groq_gpt_oss_120b, gemini_lite, groq_gpt_oss_20b, gemini_lite_31, groq_qwen,
+            openai_luna, openai_sol, anthropic_opus, anthropic_sonnet, anthropic_haiku,
+            openrouter_gemini, openrouter_qwen, openrouter_gemma]
   analyse: [gemini_lite, groq_qwen, gemini_lite_31,
             openai_sol, openai_luna, anthropic_opus, anthropic_sonnet, anthropic_haiku,
             openrouter_gemini, openrouter_qwen, openrouter_gemma,

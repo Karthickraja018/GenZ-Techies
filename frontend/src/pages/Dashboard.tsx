@@ -64,6 +64,11 @@ export default function Dashboard() {
             <>
               {d.runs.total === 0 && (
                 <Card title="Run your first test">
+                  <p>
+                    New here? <Link className="button primary" to="/start">Quick start</Link>{" "}
+                    <span className="muted">Give a website address, describe a task in plain words and pick testers. We set up the rest.</span>
+                  </p>
+                  <p className="muted small">Or set each part up yourself:</p>
                   <ol className="steps">
                     <li>
                       <strong>Group the work</strong>

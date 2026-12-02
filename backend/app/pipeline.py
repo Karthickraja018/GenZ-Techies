@@ -11,11 +11,10 @@ import time
 from urllib.parse import urlsplit
 
 import httpx
-from playwright.async_api import async_playwright
 
 from . import aggregate, config, findings, knowledge, llm_keys, security
 from .agent.agent import run_persona
-from .egress import EgressProxy
+from .browser import BROWSER_ARGS, EGRESS_ARGS, open_browser  # noqa: F401  (re-exported for tests)
 from .findings.digest import usable_events
 from .agent.deciders import LLMDecider
 from .llm import ledger as ledgers
@@ -23,10 +22,6 @@ from .behaviour import memory
 from .store import Store
 
 log = logging.getLogger("pipeline")
-BROWSER_ARGS = ["--disable-dev-shm-usage", "--disable-gpu"]  # small containers
-# Never let the browser open a direct UDP route around the egress proxy (WebRTC).
-EGRESS_ARGS = ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-               "--webrtc-ip-handling-policy=disable_non_proxied_udp"]
 CANCEL_POLL_S = 2.0
 HEARTBEAT_S = 30
 SUMMARY_KEYS = ("persona", "journey", "outcome", "reason", "steps", "duration_s")
@@ -62,9 +57,9 @@ async def _run_personas(store, run, personas, journey, decider, base_url, extern
     slots = asyncio.Semaphore(max(1, int(os.environ.get("MAX_CONCURRENT_PERSONAS", "1"))))
     guard = security.HostGuard() if external else None
     sites = security.site_hosts(base_url, allowed_hosts) if external else None
-    # External sites are reached through the egress proxy, which refuses non-public addresses on every connection
-    # (redirects, scripts and WebSockets included). Only a local demo may switch it off, with ALLOW_PRIVATE_TARGETS.
-    egress = await EgressProxy().start() if external and not security.private_targets_allowed() else None
+    # External sites are reached through the egress proxy (browser.open_browser), which refuses non-public
+    # addresses on every connection (redirects, scripts and WebSockets included).
+    egress = None
 
     async def cancelled() -> bool:
         current = await store.get_run(run_id)
@@ -117,20 +112,9 @@ async def _run_personas(store, run, personas, journey, decider, base_url, extern
                     log.exception("could not record the failure of participant %s", persona["id"])
                 return failed
 
-    try:
-        async with async_playwright() as p:
-            launch: dict = {"args": BROWSER_ARGS}
-            if egress:
-                launch = {"args": [*BROWSER_ARGS, *EGRESS_ARGS],
-                          "proxy": {"server": egress.url, "bypass": "<-loopback>"}}  # loopback goes through it too
-            browser = await p.chromium.launch(**launch)
-            try:
-                return list(await asyncio.gather(*(one(browser, x) for x in personas)))
-            finally:
-                await browser.close()
-    finally:
-        if egress:
-            await egress.close()
+    async with open_browser(external) as opened:
+        egress = opened.egress
+        return list(await asyncio.gather(*(one(opened.browser, x) for x in personas)))
 
 
 class RunCancelled(Exception):

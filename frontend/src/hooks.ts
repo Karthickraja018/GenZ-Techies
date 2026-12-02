@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { activity, load, remembered } from "./api";
 import { notify } from "./feedback";
-import type { Persona, Twin } from "./types";
+import type { LlmSetup, Persona, Twin } from "./types";
 
 export interface Loaded<T> {
   data: T | undefined;
@@ -97,4 +97,16 @@ export function useNames() {
       id.replace(/^ws_[0-9a-f]+_/, ""),
     [twins.data, personas.data],
   );
+}
+
+/** The models that will run a test, in the order tried, and whether a run can start at all. */
+export function useRunModels() {
+  const llm = useApi<LlmSetup>("/api/llm"); // includes the keys saved in this workspace
+  // the ready models for choosing steps, in the order tried: the primary screenshot provider's first
+  const order = llm.data?.routes.image[llm.data.routing.image ?? "default"] ?? [];
+  const lanes = order.flatMap((lane) => llm.data!.models.filter((m) => m.lane === lane && m.ready && m.roles.includes("decide")));
+  const ready = lanes.length > 0 && !!llm.data?.models.some((m) => m.ready && m.roles.includes("analyse"));
+  // a step in a real browser plus the model's reply takes seconds, however high the provider's limit is
+  const rpm = ready ? Math.min(12, Math.max(1, lanes[0].rpm)) : 10;
+  return { llm, lanes, ready, rpm };
 }

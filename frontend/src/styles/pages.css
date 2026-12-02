@@ -222,3 +222,27 @@
   .inline-filter { width: 100%; }
   .inline-filter select { flex: 1; max-width: none; }
 }
+
+/* ---------- easy setup: tester templates, plain-language choices, wizard ---------- */
+fieldset.segmented { flex-direction: row; flex-wrap: wrap; }
+fieldset.segmented > legend { width: 100%; }
+fieldset.segmented .check.pick { flex: 1 1 160px; align-items: center; }
+.templates .template {
+  display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; text-align: left;
+  padding: var(--space-3); background: var(--background); color: inherit; font: inherit; cursor: pointer;
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+  transition: border-color var(--duration-hover) var(--ease), background-color var(--duration-hover) var(--ease);
+}
+.templates .template:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+.templates .template.chosen { background: var(--primary-subtle); border-color: var(--primary); }
+.wizard-steps { display: flex; gap: var(--space-2); flex-wrap: wrap; list-style: none; margin: 0; padding: 0; counter-reset: step; }
+.wizard-steps li { counter-increment: step; display: flex; gap: var(--space-2); align-items: center; color: var(--muted-foreground); font-size: var(--text-sm); }
+.wizard-steps li::before { content: counter(step); display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border); font-size: var(--text-xs); }
+.wizard-steps li[aria-current="step"] { color: var(--foreground); font-weight: 500; }
+.wizard-steps li[aria-current="step"]::before { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground, #fff); }
+.wizard-steps li.done::before { content: "✓"; border-color: var(--primary); color: var(--primary); }
+.wizard-steps li + li::after { content: none; }
+.scan-pages { max-height: 260px; overflow: auto; }
+ul.templates { list-style: none; margin: 0; padding: 0; }
+ul.templates > li { display: flex; }
+.templates .template { width: 100%; }
