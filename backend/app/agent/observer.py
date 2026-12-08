@@ -166,6 +166,8 @@ def compact(state: dict) -> str:
     lines.append("Interactive elements:")
     for e in state["elements"]:
         extra = f" value='{e['value']}'" if e["value"] else ""
+        if not e["value"] and e.get("filled"):
+            extra = " (filled)"  # a password: its value is never read, but the participant must see it is not empty
         lines.append(f"  [{e['id']}] <{e['tag']}{'/' + e['type'] if e['type'] else ''}> '{e['name']}'{extra}")
     if state.get("truncated"):
         lines.append(f"  ({state['total_elements'] - len(state['elements'])} more controls, mostly off screen, not "
