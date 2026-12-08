@@ -1,0 +1,78 @@
+name: UX release gate
+
+# Runs the "buy" journey on the demo shop as it is on the base branch and as this pull request would leave it, then
+# comments with the difference. Needs at least one provider key as a repository secret, e.g. GEMINI_API_KEY.
+# Warning only by default; set the repository variable UX_GATE_BLOCK to 1 to fail the check.
+on:
+  pull_request:
+    paths: ["demo-shop/**", ".github/workflows/ux-gate.yml"]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ux-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: Compare the buy journey
+    # pull requests from forks get no secrets, so there is nothing to run them with
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          sparse-checkout: demo-shop
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements.txt
+        working-directory: backend
+      - run: playwright install --with-deps chromium
+        working-directory: backend
+      - name: Run the gate
+        working-directory: backend
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          BLOCK: ${{ vars.UX_GATE_BLOCK == '1' && '--block' || '' }}
+        run: python ux_gate.py --baseline ../base/demo-shop/v2 --candidate ../demo-shop/v2 $BLOCK
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ux-gate
+          path: |
+            backend/gate-out/comment.md
+            backend/gate-out/evidence
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Comment on the pull request
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          report=backend/gate-out/comment.md
+          [ -f "$report" ] || exit 0
+          printf '\n[Screenshots and report](%s) (download "ux-gate")\n' \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >> "$report"
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.user.type == "Bot" and (.body | startswith("<!-- ux-gate -->"))) | .id' | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$report" > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$report" > /dev/null
+          fi

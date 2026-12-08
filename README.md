@@ -38,6 +38,22 @@ reached, the run fails instead of showing substitute findings. The run page show
 
 `python eval/eval_findings.py --live` (from `backend/`) scores findings against the planted problems of the demo shop.
 
+## Release gate
+
+[.github/workflows/ux-gate.yml](.github/workflows/ux-gate.yml) runs the *buy* journey on demo shop v2 twice for a pull
+request that touches `demo-shop/`: as it is on the base branch and with the change. It comments with who can no longer
+finish and any new critical or high findings that passed the screenshot check. Setup: add a provider key such as
+`GEMINI_API_KEY` as a repository secret. It only warns until the repository variable `UX_GATE_BLOCK` is `1`.
+
+To try it by hand (from `backend/`), copy `demo-shop/v2` to another folder, break something in the copy (for example,
+add `return;` after `ev.preventDefault();` in `checkout3.html`) and run:
+
+```powershell
+python ux_gate.py --baseline ../demo-shop/v2 --candidate <the copy>
+```
+
+It covers the built-in demo shop only, not a deployed application yet.
+
 ## Demo walk-through
 
 1. **Projects**: create a project, then **Start test run**: journey *Buy a product*, demo shop v1, three twins.
