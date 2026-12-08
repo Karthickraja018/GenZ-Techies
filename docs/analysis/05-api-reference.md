@@ -144,7 +144,10 @@ Project: `{id, workspace_id, name, description, client_label, archived, created_
 
 | Method and path | Role | Body or query | Returns | Errors |
 |---|---|---|---|---|
-| `GET /api/applications` | any | `include_archived`, `project_id` | list | |
+| `GET /api/applications` | any | `include_archived`, `project_id` | list; grouped duplicates are left out | |
+| `POST /api/quick-start/target` | writer | `{url? or application_id?, environment_id?, project_id? or project_name?}` | `{application, environment_id, project, created{application, project}}`; reuses the application for the same website and the project of the same name | 400 unreachable (nothing added), 409 archived match |
+| `GET /api/applications/duplicates` | any | | `[{keep, others[]}]` records for one website | |
+| `POST /api/applications/merge-duplicates` | writer | | `{merged}`; moves journeys and knowledge to `keep`, archives the others (`merged_into`) | |
 | `POST /api/applications` | writer | see below | 201 application | 400 duplicate environment names, 404 project, 422 URL |
 | `GET /api/applications/{app_id}` | any | | application | 404 |
 | `PATCH /api/applications/{app_id}` | writer | `name?, description?, environments?, archived?` | application | 400, 404, 422 |

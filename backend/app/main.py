@@ -23,6 +23,7 @@ from .api.knowledge import router as knowledge_router
 from .api.llm import router as llm_router
 from .api.ops import router as ops_router
 from .api.projects import router as project_router
+from .api.quickstart import router as quickstart_router
 from .api.routes import router
 from .api.targets import router as target_router
 from .api.twins import router as twin_router
@@ -102,6 +103,7 @@ app.include_router(target_router)  # before `router`: /api/journeys lives here n
 app.include_router(router)
 app.include_router(twin_router)
 app.include_router(project_router)
+app.include_router(quickstart_router)
 app.include_router(insights_router)
 app.include_router(knowledge_router)
 app.include_router(cluster_router)

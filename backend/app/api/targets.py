@@ -6,6 +6,7 @@ import re
 import secrets
 import time
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -134,12 +135,84 @@ def _journey_view(record: dict) -> dict:
 
 # --- applications ---
 
+def site_key(url: str) -> str:
+    """What makes two addresses the same website: host (without www.), port, path and query. The scheme, the case of
+    the host name, a default port and a trailing slash do not."""
+    parts = urlsplit(url.strip())
+    host = (parts.hostname or "").lower().removeprefix("www.")
+    port = parts.port
+    shown = "" if port in (None, 443 if parts.scheme == "https" else 80) else f":{port}"
+    return f"{host}{shown}{parts.path.rstrip('/')}" + (f"?{parts.query}" if parts.query else "")
+
+
+def app_view(app: dict) -> dict:
+    return {**app, "environments": [{**e, "site": site_key(e["base_url"])} for e in app["environments"]]}
+
+
+def preferred_first(apps: list[dict]) -> list[dict]:
+    """When several records point at one website, the first of these is the one to use: it knows the most
+    environments, then it is the oldest."""
+    return sorted(apps, key=lambda a: (-len(a["environments"]), a["created_at"], a["id"]))
+
+
+def duplicate_groups(apps: list[dict]) -> list[tuple[dict, list[dict]]]:
+    """(record to keep, records that add no address of their own). Archived records are left alone."""
+    groups: list[tuple[dict, set[str], list[dict]]] = []
+    for app in preferred_first([a for a in apps if not a["archived"]]):
+        sites = {site_key(e["base_url"]) for e in app["environments"]}
+        home = next((g for g in groups if sites <= g[1]), None)
+        if home:
+            home[2].append(app)
+        else:
+            groups.append((app, sites, []))
+    return [(keep, others) for keep, _, others in groups if others]
+
+
 @router.get("/api/applications")
 async def list_applications(request: Request, include_archived: bool = False, project_id: str | None = None,
                             who: Principal = Depends(principal)):
     rows = [a for a in await request.app.state.store.list_records("application", workspace_id=who.workspace_id)
-            if (include_archived or not a["archived"]) and (not project_id or a["project_id"] == project_id)]
-    return rows
+            if (include_archived or not a["archived"]) and not a.get("merged_into")
+            and (not project_id or a["project_id"] == project_id)]
+    return [app_view(a) for a in rows]
+
+
+@router.get("/api/applications/duplicates")
+async def list_duplicates(request: Request, who: Principal = Depends(principal)):
+    apps = await request.app.state.store.list_records("application", workspace_id=who.workspace_id)
+    return [{"keep": app_view(keep), "others": [app_view(a) for a in others]}
+            for keep, others in duplicate_groups(apps)]
+
+
+@router.post("/api/applications/merge-duplicates")
+async def merge_duplicates(request: Request, who: Principal = Depends(writer)):
+    """Group records that point at the same website: their journeys and tester knowledge move to one of them. The
+    others are archived and hidden, not deleted, so earlier runs still resolve."""
+    store = request.app.state.store
+    apps, journey_rows, notes = [await store.list_records(kind, workspace_id=who.workspace_id)
+                                 for kind in ("application", "journey", "knowledge")]
+    merged = 0
+    for keep, others in duplicate_groups(apps):
+        gone = {a["id"] for a in others}
+        envs = []
+        for env in keep["environments"]:
+            hosts = [h for a in (keep, *others) for e in a["environments"]
+                     if site_key(e["base_url"]) == site_key(env["base_url"]) for h in e.get("allowed_hosts", [])]
+            envs.append({**env, "allowed_hosts": list(dict.fromkeys(hosts))[:10]})
+        project_id = keep["project_id"] or next((a["project_id"] for a in others if a["project_id"]), None)
+        now = time.time()
+        for kind, rows in (("journey", journey_rows), ("knowledge", notes)):
+            for row in rows:
+                if row.get("application_id") in gone:
+                    await store.save_record(kind, {**row, "application_id": keep["id"], "updated_at": now})
+        await store.save_record("application", {**keep, "environments": envs, "project_id": project_id,
+                                                "updated_at": now})
+        for app in others:  # last: if anything above fails, the group is still listed and can be merged again
+            await store.save_record("application", {**app, "archived": True, "merged_into": keep["id"],
+                                                    "updated_at": now})
+        merged += len(others)
+        await audit(store, who, "application.merged", f"application:{keep['id']}", ", ".join(sorted(gone)))
+    return {"merged": merged}
 
 
 async def _check_project(request: Request, who: Principal, project_id: str | None):
@@ -174,12 +247,12 @@ async def create_application(body: ApplicationIn, request: Request, who: Princip
            "archived": False, "created_at": now, "updated_at": now}
     await request.app.state.store.save_record("application", app)
     await audit(request.app.state.store, who, "application.created", f"application:{app['id']}", body.name)
-    return app
+    return app_view(app)
 
 
 @router.get("/api/applications/{app_id}")
 async def get_application(app_id: str, request: Request, who: Principal = Depends(principal)):
-    return await application(request, who, app_id)
+    return app_view(await application(request, who, app_id))
 
 
 @router.patch("/api/applications/{app_id}")
@@ -191,9 +264,11 @@ async def edit_application(app_id: str, body: ApplicationPatch, request: Request
     if not changes:
         raise HTTPException(400, "nothing to change")
     app = {**app, **changes, "updated_at": time.time()}
+    if changes.get("archived") is False:
+        app.pop("merged_into", None)  # restored on purpose: show it again
     await request.app.state.store.save_record("application", app)
     await audit(request.app.state.store, who, "application.updated", f"application:{app_id}", ", ".join(changes))
-    return app
+    return app_view(app)
 
 
 @router.post("/api/applications/{app_id}/environments/{env_id}/check")

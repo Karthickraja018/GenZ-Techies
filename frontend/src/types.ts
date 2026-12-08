@@ -488,6 +488,8 @@ export interface Environment {
   base_url: string;
   /** Other hosts the participant may visit; leaving the site and these ends the session. */
   allowed_hosts?: string[];
+  /** Equal for two addresses of the same website. */
+  site: string;
 }
 
 export interface Application {
@@ -498,6 +500,22 @@ export interface Application {
   environments: Environment[];
   archived: boolean;
   created_at: number;
+  /** Set when this record was grouped into another one for the same website. */
+  merged_into?: string;
+}
+
+/** Records that point at the same website, and the one they are grouped into. */
+export interface DuplicateGroup {
+  keep: Application;
+  others: Application[];
+}
+
+/** `POST /api/quick-start/target`: the application and project to use, added if they did not exist. */
+export interface QuickTarget {
+  application: Application | null;
+  environment_id: string | null;
+  project: { id: string; name: string } | null;
+  created: { application: boolean; project: boolean };
 }
 
 export interface JourneyDef extends Journey {

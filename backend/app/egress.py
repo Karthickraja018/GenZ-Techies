@@ -22,6 +22,7 @@ log = logging.getLogger("egress")
 MAX_HEAD = 64 * 1024
 HEAD_TIMEOUT_S = 20
 CONNECT_TIMEOUT_S = 15
+CLOSE_TIMEOUT_S = 2
 HOP_BY_HOP = {"proxy-connection", "proxy-authorization", "proxy-authenticate", "connection", "keep-alive", "te",
               "trailer"}
 Address = ipaddress.IPv4Address | ipaddress.IPv6Address
@@ -63,7 +64,10 @@ class EgressProxy:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
         if self._server:
-            await self._server.wait_closed()
+            try:  # Python 3.12 waits here for every connection; one that never ends must not hold up the run
+                await asyncio.wait_for(self._server.wait_closed(), CLOSE_TIMEOUT_S)
+            except asyncio.TimeoutError:
+                log.warning("a connection was still open when the proxy closed")
 
     def _note(self, host: str, reason: str):
         entry = f"{host}: {reason}"
@@ -193,6 +197,8 @@ async def _reply(writer: asyncio.StreamWriter, status: int, message: str):
 async def _close(writer: asyncio.StreamWriter):
     try:
         writer.close()
-        await asyncio.wait_for(writer.wait_closed(), 2)
+        await asyncio.wait_for(writer.wait_closed(), CLOSE_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        writer.transport.abort()  # the other side stopped reading: drop what is still unsent
     except Exception:
         pass

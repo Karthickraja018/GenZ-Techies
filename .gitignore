@@ -224,6 +224,7 @@ __marimo__/
 
 # PersonaPilot run output
 backend/runs/
+backend/gate-out/
 
 # frontend
 node_modules/

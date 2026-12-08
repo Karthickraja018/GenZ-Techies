@@ -2,6 +2,7 @@
 
 The same built app and fake-model server as that test. Needs `npm install` and `npm run build` in frontend/.
 """
+import os
 import re
 import shutil
 
@@ -9,6 +10,7 @@ import httpx
 import pytest
 from playwright.sync_api import expect, sync_playwright
 
+from run_agent import serve_shop
 from test_frontend_e2e import FRONTEND, VITE, site  # noqa: F401  (site is a fixture)
 
 pytestmark = pytest.mark.skipif(
@@ -112,3 +114,67 @@ def test_a_new_run_can_be_started_and_its_findings_reviewed(site):
         page.wait_for_url(re.compile(r"/runs$"))
         browser.close()
     assert httpx.get(f"{api}/api/runs/{run_id}", headers=owner).status_code in (200, 404)
+
+
+def test_quick_start_reuses_what_exists_and_duplicates_can_be_grouped(site):
+    web, api = site
+    owner = sign_up(api, "flow-quick@example.com", "Quinn")
+    shop = f"{serve_shop()}/v1"
+    shots = os.environ.get("E2E_SHOTS")
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        page.set_default_timeout(20_000)
+        shot = lambda name: shots and page.screenshot(path=f"{shots}/{name}.png", full_page=True)
+        page.goto(f"{web}/start")
+        page.get_by_label("Email").fill("flow-quick@example.com")
+        page.get_by_label("Password").fill("a good password")
+        page.get_by_role("button", name="Sign in", exact=True).click()
+        expect(page.get_by_role("heading", level=1, name="Quick start")).to_be_visible()
+        application, project = page.get_by_label("Application"), page.get_by_label("Project (optional)")
+        go_on = page.get_by_role("button", name="Continue")
+
+        page.get_by_label("Website address").fill(shop)
+        project.select_option("new")
+        page.get_by_label("New project name").fill("Acme")
+        shot("quick-start-new")
+        go_on.click()
+        expect(page.get_by_text(re.compile("^Added .* to your applications"))).to_be_visible()
+
+        [app] = httpx.get(f"{api}/api/applications", headers=owner).json()
+        httpx.post(f"{api}/api/journeys", headers=owner, json={
+            "name": "Buy something", "application_id": app["id"], "goal": "Buy any product.",
+            "start_path": "index.html", "success": {"url_contains": "done.html"}}).raise_for_status()
+
+        page.goto(f"{web}/start")  # the same address again adds nothing
+        page.get_by_label("Website address").fill(shop + "/")
+        go_on.click()
+        expect(page.get_by_text("nothing new was added")).to_be_visible()
+
+        page.goto(f"{web}/start")
+        application.select_option(app["id"])
+        expect(project.locator("option:checked")).to_have_text("Acme")  # follows the application
+        shot("quick-start-existing")
+        go_on.click()
+        page.get_by_role("radio", name=re.compile("Buy something")).check()
+        shot("quick-start-saved-task")
+        go_on.click()
+        expect(page.get_by_role("heading", name="Who should test it?")).to_be_visible()
+        go_on.click()
+        expect(page.get_by_role("definition").filter(has_text="Acme")).to_be_visible()
+        page.get_by_role("button", name="Start run").click()
+        page.wait_for_url(re.compile(r"/runs/\d"))
+        assert len(httpx.get(f"{api}/api/applications", headers=owner).json()) == 1
+        assert [x["run_count"] for x in httpx.get(f"{api}/api/projects", headers=owner).json()] == [1]
+
+        httpx.post(f"{api}/api/applications", headers=owner, json={
+            "name": app["name"], "environments": [{"name": "Default", "base_url": shop}]}).raise_for_status()
+        page.goto(f"{web}/applications")
+        expect(page.get_by_text("2 records")).to_be_visible()
+        shot("applications-duplicates")
+        page.get_by_role("button", name="Group them").click()
+        page.get_by_role("button", name="Yes, group").click()
+        expect(page.get_by_text("2 records")).to_have_count(0)
+        expect(page.get_by_role("region", name="Applications", exact=True).locator("tbody tr")).to_have_count(1)
+        browser.close()
+

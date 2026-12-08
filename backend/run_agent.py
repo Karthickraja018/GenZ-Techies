@@ -60,9 +60,9 @@ class _Quiet(http.server.SimpleHTTPRequestHandler):
             pass
 
 
-def serve_shop() -> str:
-    """Serve demo-shop/ on a free local port for the duration of the process."""
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(_Quiet, directory=str(config.SHOP)))
+def serve_shop(folder=config.SHOP) -> str:
+    """Serve demo-shop/ (or another build of it) on a free local port for the duration of the process."""
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(_Quiet, directory=str(folder)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return f"http://127.0.0.1:{server.server_address[1]}"
 
