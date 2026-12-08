@@ -3,8 +3,8 @@ import { Link, useNavigate } from "react-router";
 import { post } from "../api";
 import { JourneyWizard, StepList } from "../components/JourneyWizard";
 import { useAction, useApi, useRunModels } from "../hooks";
-import type { Application, JourneyDef, Preflight, Status, Twin } from "../types";
-import { Badge, Busy, Card, ErrorNote, Field, Load, Page, Tag } from "../ui";
+import type { Application, JourneyDef, Project, QuickTarget, Status, Twin } from "../types";
+import { Busy, Card, ErrorNote, Field, Load, Page, Tag } from "../ui";
 import { TemplateGallery } from "./TwinForm";
 
 type Step = "site" | "task" | "testers" | "run";
@@ -17,12 +17,19 @@ const STEPS: { id: Step; label: string }[] = [
 const DEFAULT_TESTERS = ["first_time", "low_vision", "impatient"];
 const MAX_TESTERS = 8;
 
-const hostName = (url: string) => {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return "My website";
-  }
+const NEW = "new";
+const DEMO = "demo";
+
+/** One entry per website: a record whose addresses another one already has is left out (the server picks the same way). */
+const onePerSite = (apps: Application[]) => {
+  const kept: Application[] = [];
+  [...apps]
+    .sort((a, b) => b.environments.length - a.environments.length || a.created_at - b.created_at)
+    .forEach((app) => {
+      const covered = kept.some((k) => app.environments.every((e) => k.environments.some((x) => x.site === e.site)));
+      if (!covered) kept.push(app);
+    });
+  return kept.sort((a, b) => a.name.localeCompare(b.name));
 };
 
 /** First run for someone new: a website, a task in plain words, a few testers, start. */
@@ -30,14 +37,19 @@ export default function QuickStart() {
   const status = useApi<Status>("/api/status");
   const twins = useApi<Twin[]>("/api/twins?status=active");
   const journeys = useApi<JourneyDef[]>("/api/journeys");
+  const apps = useApi<Application[]>("/api/applications");
+  const projects = useApi<Project[]>("/api/projects");
   const { llm, lanes, ready } = useRunModels();
   const navigate = useNavigate();
 
   const [step, setStep] = useState<Step>("site");
-  const [kind, setKind] = useState<"own" | "demo">("own");
+  const [site, setSite] = useState(NEW); // NEW, DEMO or an application id
+  const [envChoice, setEnvChoice] = useState("");
   const [url, setUrl] = useState("");
-  const [app, setApp] = useState<Application>();
-  const [reach, setReach] = useState<Preflight>();
+  const [projectChoice, setProject] = useState<string>(); // undefined until chosen: follows the application
+  const [projectName, setProjectName] = useState("");
+  const [target, setTarget] = useState<QuickTarget>();
+  const [writing, setWriting] = useState(false);
   const [journey, setJourney] = useState<JourneyDef>();
   const [chosen, setChosen] = useState<string[]>();
   const [added, setAdded] = useState<string[]>([]);
@@ -45,7 +57,25 @@ export default function QuickStart() {
   const testerAction = useAction();
   const runAction = useAction();
 
-  const demo = kind === "demo";
+  const demo = site === DEMO;
+  const choices = onePerSite(apps.data ?? []);
+  const picked = choices.find((a) => a.id === site);
+  const pickedEnv = picked?.environments.find((e) => e.id === envChoice) ?? picked?.environments[0];
+  const project = projectChoice ?? (projects.data?.some((p) => p.id === picked?.project_id) ? picked!.project_id! : "");
+  const app = target?.application ?? undefined;
+  const env = app?.environments.find((e) => e.id === target?.environment_id);
+
+  // tasks saved for this website, including any saved on a second record of it
+  const sameSite = app
+    ? [app, ...(apps.data ?? []).filter((a) => a.id !== app.id && a.environments.some((e) => e.site === env?.site))]
+    : [];
+  const saved = (journeys.data ?? []).filter((j) => sameSite.some((a) => a.id === j.application_id));
+  // a run must name the application its journey belongs to
+  const runApp = sameSite.find((a) => a.id === journey?.application_id) ?? app;
+  const runEnv = runApp?.id === app?.id ? env : runApp?.environments.find((e) => e.site === env?.site);
+
+  const ready1 =
+    (site !== NEW || /^https?:\/\/\S+\.\S+/.test(url.trim())) && (project !== NEW || !!projectName.trim()) && (demo || site === NEW || !!picked);
   const testers = twins.data ?? [];
   // preset ids differ per workspace: match the defaults by their ending
   const selected = chosen ?? testers.filter((t) => DEFAULT_TESTERS.some((d) => t.id === d || t.id.endsWith(`_${d}`))).map((t) => t.id);
@@ -53,25 +83,24 @@ export default function QuickStart() {
 
   const useSite = () =>
     siteAction.run(async () => {
-      if (demo) {
-        setApp(undefined);
+      const found = await post<QuickTarget>("/api/quick-start/target", {
+        ...(demo ? {} : site === NEW ? { url: url.trim() } : { application_id: site, environment_id: pickedEnv?.id }),
+        ...(project === NEW ? { project_name: projectName.trim() } : project ? { project_id: project } : {}),
+      });
+      // keep the journey only while the website stays the same
+      if (found.application?.id !== target?.application?.id || found.environment_id !== target?.environment_id) {
         setJourney(undefined);
-        setStep("task");
-        return;
+        setWriting(false);
       }
-      const address = url.trim().replace(/\/+$/, "");
-      const created =
-        app && app.environments[0]?.base_url === address
-          ? app
-          : await post<Application>("/api/applications", {
-              name: hostName(address),
-              description: "Added with Quick start",
-              environments: [{ name: "Default", base_url: address }],
-            });
-      setApp(created);
-      const check = await post<Preflight>(`/api/applications/${created.id}/environments/${created.environments[0].id}/check`);
-      setReach(check);
-      if (!check.ok) throw new Error(`We could not open ${address}: ${check.reason ?? "no answer"}. Check the address and try again.`);
+      setTarget(found);
+      // from here on, what was just added is an existing choice
+      setProject(found.project?.id ?? "");
+      if (found.application) {
+        setSite(found.application.id);
+        setEnvChoice(found.environment_id!);
+      }
+      if (found.created.project) projects.reload();
+      if (found.created.application) apps.reload();
       setStep("task");
     });
 
@@ -85,9 +114,10 @@ export default function QuickStart() {
 
   const start = () =>
     runAction.run(async () => {
+      const common = { journey: journey!.id, twins: selected, use_history: true, project_id: target?.project?.id ?? null };
       const body = demo
-        ? { journey: journey!.id, version: "v1", twins: selected, use_history: true }
-        : { journey: journey!.id, version: "1.0", application_id: app!.id, environment_id: app!.environments[0].id, twins: selected, use_history: true };
+        ? { ...common, version: "v1" }
+        : { ...common, version: "1.0", application_id: runApp!.id, environment_id: runEnv!.id };
       const created = await post<{ run_id: string }>("/api/runs", body);
       navigate(`/runs/${created.run_id}`);
     }, "Run queued. This page follows its progress.");
@@ -107,27 +137,71 @@ export default function QuickStart() {
       {step === "site" && (
         <Card title="Which website should be tested?">
           <div className="form">
-            <fieldset className="segmented">
-              <legend>Website</legend>
-              <label className="check pick">
-                <input type="radio" name="site" checked={!demo} onChange={() => setKind("own")} />
-                My own website
-              </label>
-              <label className="check pick">
-                <input type="radio" name="site" checked={demo} onChange={() => setKind("demo")} />
-                Try the built-in demo shop
-              </label>
-            </fieldset>
-            {!demo && (
-              <Field label="Website address" hint="A test or staging address is best: testers really click and type. Example: https://staging.example.com">
+            <Field label="Application" hint={pickedEnv?.base_url}>
+              <select
+                value={site}
+                onChange={(e) => {
+                  setSite(e.target.value);
+                  setEnvChoice("");
+                  setProject(undefined);
+                  siteAction.setError(undefined);
+                }}
+              >
+                <option value={NEW}>Add a new website…</option>
+                {choices.length > 0 && (
+                  <optgroup label="Your applications">
+                    {choices.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <option value={DEMO}>Try the built-in demo shop</option>
+              </select>
+            </Field>
+            <ErrorNote message={apps.error} />
+            {site === NEW && (
+              <Field label="Website address" hint="A test or staging address is best: testers really click and type. An address you tested before is not added twice. Example: https://staging.example.com">
                 <input type="url" required placeholder="https://" maxLength={500} value={url} onChange={(e) => setUrl(e.target.value)} />
               </Field>
             )}
+            {picked && picked.environments.length > 1 && (
+              <Field label="Environment">
+                <select value={pickedEnv?.id} onChange={(e) => setEnvChoice(e.target.value)}>
+                  {picked.environments.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
             {demo && <p className="muted small">The demo shop has planted usability problems, so you can see what a report looks like.</p>}
-            {reach && !reach.ok && <Badge value="failed" label="not reachable" />}
+            <Field label="Project (optional)" hint="Groups the runs, notes and known issues for one client or product.">
+              <select value={project} onChange={(e) => setProject(e.target.value)}>
+                <option value="">No project</option>
+                <option value={NEW}>Add a new project…</option>
+                {!!projects.data?.length && (
+                  <optgroup label="Your projects">
+                    {projects.data.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            </Field>
+            <ErrorNote message={projects.error} />
+            {project === NEW && (
+              <Field label="New project name" hint="If a project already has this name, it is used.">
+                <input required maxLength={80} value={projectName} onChange={(e) => setProjectName(e.target.value)} />
+              </Field>
+            )}
             <ErrorNote message={siteAction.error} />
             <div className="row">
-              <Busy className="button primary" type="button" busy={siteAction.busy} disabled={!demo && !/^https?:\/\/\S+\.\S+/.test(url.trim())} onClick={useSite}>
+              <Busy className="button primary" type="button" busy={siteAction.busy} disabled={!ready1} onClick={useSite}>
                 Continue
               </Busy>
             </div>
@@ -168,18 +242,57 @@ export default function QuickStart() {
 
       {step === "task" && !demo && app && (
         <>
-          <JourneyWizard
-            apps={[app]}
-            initialApp={app.id}
-            lockApp
-            onSaved={(j) => {
-              setJourney(j);
-              setStep("testers");
-            }}
-          />
-          <button type="button" className="button" onClick={() => setStep("site")}>
-            Change website
-          </button>
+          <p className="note ok" role="status">
+            {target!.created.application ? `Added ${app.name} to your applications.` : `Using your application ${app.name}; nothing new was added.`}
+          </p>
+          <Load from={journeys}>
+            {() =>
+              saved.length > 0 && !writing ? (
+                <Card title="What should the testers try to do?">
+                  <div className="form">
+                    <fieldset className="picks">
+                      <legend>Saved tasks for this website</legend>
+                      {saved.map((j) => (
+                        <label key={j.id} className="check pick">
+                          <input type="radio" name="journey" checked={journey?.id === j.id} onChange={() => setJourney(j)} />
+                          <span>
+                            <strong>{j.name}</strong>
+                            <span className="muted small block">{j.goal}</span>
+                          </span>
+                        </label>
+                      ))}
+                    </fieldset>
+                    <div className="row">
+                      <button type="button" className="button primary" disabled={!journey} onClick={() => setStep("testers")}>
+                        Continue
+                      </button>
+                      <button type="button" className="button" onClick={() => setWriting(true)}>
+                        Describe a new task
+                      </button>
+                    </div>
+                  </div>
+                </Card>
+              ) : (
+                <JourneyWizard
+                  apps={[app]}
+                  initialApp={app.id}
+                  initialEnv={env?.id}
+                  lockApp
+                  onSaved={(j) => {
+                    setJourney(j);
+                    setWriting(false);
+                    journeys.reload();
+                    setStep("testers");
+                  }}
+                />
+              )
+            }
+          </Load>
+          <div className="row">
+            <button type="button" className="button" onClick={() => setStep("site")}>
+              Change website
+            </button>
+          </div>
         </>
       )}
 
@@ -224,7 +337,9 @@ export default function QuickStart() {
             <Card title="Ready to start">
               <dl className="facts">
                 <dt>Website</dt>
-                <dd>{demo ? "Built-in demo shop (v1)" : app?.environments[0].base_url}</dd>
+                <dd>{demo ? "Built-in demo shop (v1)" : runEnv?.base_url}</dd>
+                <dt>Project</dt>
+                <dd>{target?.project?.name ?? "none"}</dd>
                 <dt>Task</dt>
                 <dd>{journey.goal}</dd>
                 <dt>Testers</dt>

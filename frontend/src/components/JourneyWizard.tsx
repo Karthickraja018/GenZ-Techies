@@ -43,16 +43,17 @@ export function StepList({ steps, current }: { steps: { id: string; label: strin
 }
 
 /** Create a journey without knowing how the site is built: scan it, describe the task, check the draft, save. */
-export function JourneyWizard({ apps, initialApp, lockApp, onSaved }: {
+export function JourneyWizard({ apps, initialApp, initialEnv, lockApp, onSaved }: {
   apps: Application[];
   initialApp?: string;
+  initialEnv?: string;
   lockApp?: boolean;
   onSaved: (journey: JourneyDef) => void;
 }) {
   const [step, setStep] = useState<Step>("where");
   const [appId, setAppId] = useState(initialApp ?? apps[0]?.id ?? "");
   const app = apps.find((a) => a.id === appId);
-  const [envId, setEnvId] = useState(app?.environments[0]?.id ?? "");
+  const [envId, setEnvId] = useState(initialEnv ?? app?.environments[0]?.id ?? "");
   const env = app?.environments.find((e) => e.id === envId) ?? app?.environments[0];
   const [startHint, setStartHint] = useState("");
   const [scan, setScan] = useState<SiteScan>();

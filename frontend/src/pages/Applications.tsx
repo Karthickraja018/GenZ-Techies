@@ -3,8 +3,8 @@ import { Link, useNavigate, useParams } from "react-router";
 import { patch, post } from "../api";
 import { useAction, useApi } from "../hooks";
 import { useSession } from "../session";
-import type { Application, JourneyDef, Preflight, Project } from "../types";
-import { ActionMenu, Badge, Busy, Card, Empty, ErrorNote, Field, Load, Page, Table, Tag, when } from "../ui";
+import type { Application, DuplicateGroup, JourneyDef, Preflight, Project } from "../types";
+import { ActionMenu, Badge, Busy, Card, Confirm, Empty, ErrorNote, Field, Load, Page, Table, Tag, when } from "../ui";
 import { LatestRuns } from "./Runs";
 
 type EnvDraft = { name: string; base_url: string; allowed_hosts: string[] };
@@ -54,6 +54,46 @@ function EnvironmentsEditor({ value, onChange }: { value: EnvDraft[]; onChange: 
   );
 }
 
+/** Offers to group records of one website, such as those Quick start added each time before it reused them. */
+function Duplicates({ onGrouped }: { onGrouped: () => void }) {
+  const { canWrite } = useSession();
+  const groups = useApi<DuplicateGroup[]>("/api/applications/duplicates", undefined, true);
+  const action = useAction();
+  if (!groups.data?.length) return null;
+  return (
+    <Card title="Same website, several records">
+      <ul className="list">
+        {groups.data.map(({ keep, others }) => (
+          <li key={keep.id}>
+            <strong>{keep.name}</strong> <Tag>{others.length + 1} records</Tag>
+            <span className="muted small">{keep.environments.map((e) => e.base_url).join(", ")}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">Grouping moves their journeys and tester notes into one application. Runs and reports are kept.</p>
+      <ErrorNote message={action.error} />
+      {canWrite && (
+        <div className="row">
+          <Confirm
+            label="Group them"
+            question="Group each website into one application?"
+            yes="Yes, group"
+            no="Not now"
+            busy={action.busy}
+            onYes={() =>
+              action.run(async () => {
+                await post("/api/applications/merge-duplicates");
+                groups.reload();
+                onGrouped();
+              }, "Applications grouped.")
+            }
+          />
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export function Applications() {
   const { canWrite } = useSession();
   const apps = useApi<Application[]>("/api/applications?include_archived=true");
@@ -69,6 +109,7 @@ export function Applications() {
         )
       }
     >
+      <Duplicates onGrouped={apps.reload} />
       <Card title="Registered applications">
         <Load from={apps}>
           {(rows) =>
@@ -193,7 +234,13 @@ export function ApplicationDetail() {
       <Load from={app}>
         {(a) => (
           <>
-            {a.archived && <p className="note warn">This application is archived; it cannot be tested until restored.</p>}
+            {a.merged_into ? (
+              <p className="note warn">
+                This record was grouped with another one for the same website. <Link to={`/applications/${a.merged_into}`}>Open that application</Link>.
+              </p>
+            ) : (
+              a.archived && <p className="note warn">This application is archived; it cannot be tested until restored.</p>
+            )}
             <Card title="Environments">
               <Table label="Environments" head={["Environment", "Base URL", "Reachability"]}>
                 {a.environments.map((e) => (
