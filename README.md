@@ -62,6 +62,16 @@ It covers the built-in demo shop only, not a deployed application yet.
 4. Start the same run on demo shop **v2**, then **Compare** the two runs.
 5. **Analytics and heatmap** shows where participants stopped. Export the report from the run page.
 
+## Summary, email and rerun
+
+- **Run summary** card on every finished run (`GET /api/runs/{id}/summary`): verdict, completion, findings by priority,
+  top issues, where participants stopped, change since the previous run. The web report view and the email read the same data.
+- **Email**: set `MAIL_FROM` and `RESEND_API_KEY` or `SMTP_HOST` in `.env` (see `.env.example`), then add recipients under
+  **Notifications** on the project page and press *Send test email*. Each run sends one email when it finishes or fails.
+- **Quick rerun** (`POST /api/runs/{id}/rerun`): same journey and participants; the environment address, journey definition and
+  twin versions are read afresh. Optionally name a new version and describe what was changed: the note becomes a fix note that
+  participants receive as context. The rerun shows a **Fix verification** card (fixed, still present, new).
+
 ## Test
 
 ```powershell

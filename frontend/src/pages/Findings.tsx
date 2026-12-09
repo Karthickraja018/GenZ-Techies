@@ -5,6 +5,7 @@ import { useAction, useApi, useNames } from "../hooks";
 import { Icon } from "../icons";
 import { useSession } from "../session";
 import type { Finding, FindingsReport, KnowledgeEntry, Run, ReviewStatus } from "../types";
+import { RerunButton, RerunPanel } from "../components/Rerun";
 import { Badge, Busy, Card, Empty, ErrorNote, iconOf, Load, Meter, Page, Screenshot, Tag, toneOf, when } from "../ui";
 
 const FILTERS = [
@@ -46,9 +47,11 @@ export default function Findings() {
           <Link className="button" to={`/runs/${runId}/replay`}>
             Replay
           </Link>
+          {report.data?.findings.some((f) => f.review_status === "accepted") && <RerunButton label="Rerun to verify fixes" />}
         </>
       }
     >
+      <RerunPanel runId={runId!} />
       <Load from={report}>
         {(r) => {
           const shown = r.findings.filter((f) =>

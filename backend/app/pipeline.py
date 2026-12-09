@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import aggregate, config, findings, knowledge, llm_keys, security
+from . import aggregate, config, findings, knowledge, llm_keys, notify, security
 from .agent.agent import run_persona
 from .browser import BROWSER_ARGS, EGRESS_ARGS, open_browser  # noqa: F401  (re-exported for tests)
 from .findings.digest import usable_events
@@ -256,6 +256,7 @@ async def _execute(store: Store, run: dict, gateway, base_url: str, ledger) -> N
         report = await _until_cancelled(store, run_id,
                                         analyse_and_save(store, {**run, "summary": summary}, results, llm, partial))
         await store.update_run(run_id, status="done", finding_count=report["total_findings"], finished_at=time.time())
+        await notify.send_run_summary(store, run_id)
     except RunCancelled:  # asked for while the findings were being written: keep the evidence, write no report
         log.info("run %s cancelled during analysis", run_id)
         try:
@@ -267,6 +268,7 @@ async def _execute(store: Store, run: dict, gateway, base_url: str, ledger) -> N
         try:
             await store.update_run(run_id, status="failed", finished_at=time.time(),
                                    error=(f"{type(e).__name__}: {e}")[:400])
+            await notify.send_run_summary(store, run_id)
         except Exception:
             log.exception("could not record the failure of run %s", run_id)
     finally:

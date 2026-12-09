@@ -53,7 +53,8 @@ def site(tmp_path_factory):
     api, web = free_port(), free_port()
     env = {**os.environ, "PORT": str(api), "RUNS_DIR": str(tmp_path_factory.mktemp("runs")), "RUN_TOKEN": "",
            "SUPABASE_URL": "", "SUPABASE_KEY": "", "WORKER_ENABLED": "1", "ALLOW_PRIVATE_TARGETS": "1",
-           "SECRET_KEY": "e2e-secret", **{name + suffix: "" for name in PROVIDER_KEYS for suffix in ("", "S")}}
+           "SECRET_KEY": "e2e-secret", "ALLOW_SIGNUP": "1", "MAIL_FROM": "", "RESEND_API_KEY": "", "SMTP_HOST": "",
+           **{name + suffix: "" for name in PROVIDER_KEYS for suffix in ("", "S")}}
     servers = [
         subprocess.Popen([sys.executable, "tests/fake_server.py"], cwd=BACKEND, env=env),
         subprocess.Popen(["node", str(VITE), "preview", "--host", "127.0.0.1", "--port", str(web), "--strictPort"],
@@ -140,7 +141,7 @@ def test_whole_product(site):
 
         page.goto(f"{web}/runs/{a}")
         button("View report").click()
-        expect(page.locator("pre.report")).to_contain_text("Findings written by: fake-model")
+        expect(page.get_by_role("article", name="Report")).to_contain_text("UX findings report")
         for label, name in (("Download CSV", f"findings-{a}.csv"), ("Download PDF", f"report-{a}.pdf")):
             with page.expect_download() as download:
                 button(label).click()
