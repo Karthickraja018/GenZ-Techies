@@ -360,6 +360,8 @@ export interface Project {
   updated_at: number;
   run_count: number;
   last_run_at: number | null;
+  notify_emails?: string[];
+  notify_on?: "done" | "failed" | "both";
 }
 
 export type Counts<K extends string> = Record<K, number>;
@@ -438,6 +440,8 @@ export interface Analytics {
   heatmaps: {
     journey: string;
     name: string;
+    /** Addresses the counted runs actually visited. */
+    base_urls: string[];
     eligible_persona_runs: number;
     stopped: number;
     pages: {
@@ -450,6 +454,7 @@ export interface Analytics {
   }[];
   definitions: Record<string, string>;
   note: string;
+  source: string;
 }
 
 export interface CompareSide {
@@ -650,4 +655,47 @@ export interface SuccessCheck {
   url: string;
   failed: string[];
   reason?: string;
+}
+
+export interface RunSummaryData {
+  run_id: string;
+  status: RunStatus;
+  journey_name: string;
+  version: string;
+  application: string | null;
+  base_url: string | null;
+  created_at: number;
+  finished_at: number | null;
+  duration_s: number | null;
+  tokens: number | null;
+  completion: { completed: number; eligible: number; errors: number; rate: number | null };
+  personas: { persona: string; outcome: string; reason: string; steps: number | null; duration_s: number | null }[];
+  findings: {
+    total: number;
+    by_band: Record<"critical" | "high" | "medium" | "low", number>;
+    top: { id: string; title: string; page: string; severity: string; priority: number; priority_band: string; review_status: string }[];
+    pending_review: number;
+  };
+  stopped_pages: { page: string; stopped: number }[];
+  previous: { run_id: string; version: string; completion_rate: number | null; finding_count: number | null; completion_change: number | null } | null;
+  rerun_of: string | null;
+  verdict: string;
+  note: string;
+}
+
+export interface FixVerificationData {
+  run_id: string;
+  original_run_id: string;
+  fixed: FixRow[];
+  still_present: FixRow[];
+  new: FixRow[];
+  note: string;
+}
+export interface FixRow {
+  key: string;
+  id?: string;
+  title: string;
+  page: string;
+  severity: string;
+  priority_band?: string;
 }

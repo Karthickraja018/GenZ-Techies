@@ -343,3 +343,17 @@ dialog.palette::backdrop { background: var(--scrim); }
 @media (prefers-reduced-motion: reduce) {
   .busy-bar, .skeleton { animation: none; }
 }
+
+/* Journeys grouped by application */
+details.group { margin-top: var(--space-5); }
+details.group > summary { cursor: pointer; padding: var(--space-2) 0; font-size: var(--text-md, 1rem); }
+details.group > summary:focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: 2px; }
+details.group > .grid { margin-top: var(--space-3); }
+
+dialog.modal {
+  width: min(32rem, calc(100vw - 24px)); margin: 12vh auto auto; padding: var(--space-5);
+  color: var(--foreground); background: var(--surface-elevated); border: 1px solid var(--border-strong); border-radius: var(--radius-xl); box-shadow: var(--shadow-popover);
+}
+dialog.modal[open] { animation: pop var(--duration-overlay) var(--ease) both; }
+dialog.modal::backdrop { background: var(--scrim); }
+dialog.modal h2 { margin: 0 0 var(--space-4); font-size: var(--text-lg, 1.125rem); }

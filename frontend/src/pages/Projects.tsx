@@ -1,3 +1,4 @@
+import { Notifications } from "../components/Notifications";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { patch, post } from "../api";
@@ -203,6 +204,7 @@ export function ProjectDetail() {
                   </p>
                 )}
               </Card>
+              <Notifications key={`n${p.updated_at}`} project={p} onSaved={() => project.reload()} />
               <Card title={p.archived ? "Restore" : "Archive"}>
                 <p>
                   {p.archived

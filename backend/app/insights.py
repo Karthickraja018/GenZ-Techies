@@ -154,19 +154,34 @@ def _heatmap(journey_id: str, journey: dict, persona_runs: list[tuple[dict, dict
                  "step": last["step"]})
     path = journey.get("direct_path", [])
     order = sorted(reached, key=lambda page: (path.index(page) if page in path else len(path), page))
-    return {"journey": journey_id, "name": journey["name"], "eligible_persona_runs": len(eligible),
+    bases = sorted({b for b in (_base_url_of(run) for run, _ in persona_runs) if b})
+    return {"journey": journey_id, "name": journey["name"], "base_urls": bases,
+            "eligible_persona_runs": len(eligible),
             "stopped": sum(len(v) for v in stopped.values()),
             "pages": [{"page": page, "reached": reached[page], "stopped": len(stopped.get(page, [])),
                        "rate": round(len(stopped.get(page, [])) / reached[page], 4),
                        "contributors": stopped.get(page, [])} for page in order]}
 
 
+def _application_of(run: dict) -> str | None:
+    request = run.get("request") or {}
+    return (request.get("journey_snapshot") or {}).get("application_id") or request.get("application_id")
+
+
+def _base_url_of(run: dict) -> str | None:
+    target = (run.get("request") or {}).get("target") or {}
+    return target.get("base_url") if isinstance(target, dict) else None
+
+
 async def analytics(store: Store, workspace_id: str = "default", project_id: str | None = None,
                     journey: str | None = None,
-                    version: str | None = None, persona: str | None = None) -> dict:
+                    version: str | None = None, persona: str | None = None,
+                    application_id: str | None = None) -> dict:
     wanted = {"journey": journey, "version": version}
     finished = [r for r in await _runs(store, workspace_id, project_id) if r["status"] == "done"]
     runs = [r for r in finished if all(not v or r["request"].get(k) == v for k, v in wanted.items())]
+    if application_id:
+        runs = [r for r in runs if _application_of(r) == application_id]
     runs = runs[:HEATMAP_RUNS]
     loaded = await asyncio.gather(*(store.get_persona_runs(r["id"]) for r in runs))
     every = [(run, p) for run, group in zip(runs, loaded) for p in group if p["outcome"]]
@@ -198,7 +213,7 @@ async def analytics(store: Store, workspace_id: str = "default", project_id: str
     totals = _count(OUTCOMES, (p["outcome"] for _, p in chosen))
     eligible = len(chosen) - totals["error"]
     return {
-        "filters": {**wanted, "project_id": project_id, "persona": persona},
+        "filters": {**wanted, "project_id": project_id, "persona": persona, "application_id": application_id},
         "versions": sorted({r["request"]["version"] for r in finished}),  # what the version filter can offer
         "runs_counted": len(runs), "persona_runs": len(chosen), "personas": sorted({p["persona"] for _, p in every}),
         "outcomes": totals, "eligible": eligible,
@@ -213,5 +228,6 @@ async def analytics(store: Store, workspace_id: str = "default", project_id: str
             "completion_rate": "completed persona runs / persona runs that did not end in our own error",
             "heatmap": "abandoned or blocked persona runs by the last page recorded, out of those that reached it",
         },
-        "note": f"Synthetic test results from the {HEATMAP_RUNS} newest matching runs, not real-user traffic.",
+        "note": f"Based on {len(runs)} finished run(s), the {HEATMAP_RUNS} newest at most.",
+        "source": "Results come from automated participants.",
     }

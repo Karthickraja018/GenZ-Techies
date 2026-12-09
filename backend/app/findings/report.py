@@ -7,9 +7,9 @@ from collections import Counter
 
 from .reviews import history
 
-CSV_COLUMNS = ("run_id", "id", "priority", "priority_band", "severity", "category", "model", "title",
-               "journey", "page", "personas", "review_status", "review_comment", "reviewer", "explanation",
-               "suggested_fix", "evidence")
+CSV_COLUMNS = ("run_id", "id", "title", "priority_band", "priority", "severity", "category", "page", "journey",
+               "application", "app_version", "personas", "review_status", "review_comment", "reviewer",
+               "explanation", "suggested_fix", "evidence", "model")
 def apply_reviews(report: dict, reviews: dict) -> dict:
     for f in report["findings"]:
         r = reviews.get(f["id"])
@@ -27,12 +27,15 @@ def _cell(value) -> str:
     return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
-def render_csv(run_id: str, report: dict) -> str:
+def render_csv(run_id: str, report: dict, run: dict | None = None) -> str:
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(CSV_COLUMNS)
+    req = (run or {}).get("request", {})
+    application = (req.get("target") or {}).get("base_url") or ("built-in demo shop" if req else "")
     for f in report["findings"]:
-        row = {**f, "run_id": run_id, "personas": "; ".join(f["personas"]),
+        row = {**f, "run_id": run_id, "application": application, "app_version": req.get("version", ""),
+               "personas": "; ".join(f["personas"]),
                "evidence": "; ".join(f"step {e['step']}: {e['screenshot']}" for e in f["evidence"])}
         writer.writerow([_cell(row.get(column)) for column in CSV_COLUMNS])
     return out.getvalue()
@@ -155,9 +158,13 @@ def render_html(markdown: str, images: dict[str, str] | None = None) -> str:
     if table:
         out.append("</table>")
     return ("<!doctype html><html lang='en'><head><meta charset='utf-8'><title>PersonaPilot report</title><style>"
-            "body{font:11pt system-ui,sans-serif;color:#111;margin:0}h1{font-size:18pt}h2{font-size:14pt;margin-top:18pt}"
-            "h3{font-size:11.5pt;margin:14pt 0 4pt;break-after:avoid}li{margin:2pt 0 2pt 14pt}"
-            "table{border-collapse:collapse;width:100%}td{border:1px solid #bbb;padding:3pt 5pt;font-size:9.5pt}"
+            "body{font:11pt system-ui,sans-serif;color:#111;margin:0;line-height:1.4}"
+            "h1{font-size:20pt;margin:0 0 8pt;padding-bottom:8pt;border-bottom:3px solid #0b4f9c}"
+            "h2{font-size:14pt;margin-top:18pt;color:#0b4f9c;break-after:avoid}"
+            "h3{font-size:11.5pt;margin:14pt 0 4pt;break-after:avoid;padding:4pt 6pt;background:#eef3fa;"
+            "border-left:4px solid #0b4f9c}li{margin:2pt 0 2pt 14pt}"
+            "table{border-collapse:collapse;width:100%;break-inside:avoid}"
+            "td{border:1px solid #bbb;padding:3pt 5pt;font-size:9.5pt}tr:first-child td{background:#f3f4f6}"
             "code{font-size:9pt;overflow-wrap:anywhere}p,li{overflow-wrap:anywhere}"
             "figure{margin:6pt 0 10pt;break-inside:avoid}img{max-width:100%;max-height:70mm;border:1px solid #bbb}"
             "figcaption{font-size:8.5pt;color:#555}a{color:#0b4f9c}</style></head><body>"

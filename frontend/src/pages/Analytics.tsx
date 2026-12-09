@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useApi, useNames } from "../hooks";
-import type { Analytics as Data, Journey, Project } from "../types";
+import type { Analytics as Data, Application, Journey, Project } from "../types";
 import { Badge, Bars, Card, Empty, Load, Page, percent, Stat, Table } from "../ui";
 
-const KEYS = ["project_id", "journey", "version", "persona"] as const;
+const KEYS = ["project_id", "application_id", "journey", "version", "persona"] as const;
 // Heat levels 1 to 5 (tokens --heat-1 to --heat-5); level 0 is "nobody stopped here". The count is always printed in the cell.
 const LEVELS = 5;
 const level = (rate: number) => (rate === 0 ? 0 : Math.min(LEVELS, Math.floor(rate * LEVELS) + 1));
@@ -15,6 +15,7 @@ export default function Analytics() {
   const stats = useApi<Data>(`/api/analytics?${query}`);
   const projects = useApi<Project[]>("/api/projects?include_archived=true");
   const journeys = useApi<Journey[]>("/api/journeys");
+  const apps = useApi<Application[]>("/api/applications?include_archived=true");
   const name = useNames();
 
   const filter = (key: (typeof KEYS)[number], label: string, options: [string, string][]) => (
@@ -40,9 +41,10 @@ export default function Analytics() {
   );
 
   return (
-    <Page title="Analytics and heatmap" intro="Outcomes of simulated sessions. These are not real-user statistics.">
+    <Page title="Analytics and heatmap" intro="Where participants finish, stop and struggle, across your finished runs.">
       <div className="filters">
         {filter("project_id", "Project", projects.data?.map((p) => [p.id, p.name]) ?? [])}
+        {filter("application_id", "Application", [["demo-shop", "Built-in demo shop"], ...(apps.data?.map((a) => [a.id, a.name] as [string, string]) ?? [])])}
         {filter("journey", "Journey", journeys.data?.map((j) => [j.id, j.name]) ?? [])}
         {filter("version", "Version", [...new Set([...(stats.data?.versions ?? []), ...(params.get("version") ? [params.get("version")!] : [])])].map((v) => [v, v]))}
         {filter("persona", "Participant", stats.data?.personas.map((p) => [p, name(p)]) ?? [])}
@@ -53,7 +55,9 @@ export default function Analytics() {
             <Empty>No finished runs match these filters.</Empty>
           ) : (
             <>
-              <p className="note warn">{d.note}</p>
+              <p className="muted small" title={d.source}>
+                {d.note} <abbr title={d.source}>About this data</abbr>
+              </p>
               <div className="stats">
                 <Stat
                   label="Journey completion"
@@ -125,6 +129,7 @@ function Heatmap({ map }: { map: Data["heatmaps"][number] }) {
         </span>
       }
     >
+      {map.base_urls?.length > 0 && <p className="muted small">Application: {map.base_urls.join(", ")}</p>}
       {map.pages.length === 0 ? (
         <Empty>No eligible sessions, so there is nothing to show.</Empty>
       ) : (

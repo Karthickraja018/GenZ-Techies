@@ -88,7 +88,7 @@ export default function Auth() {
         <h1>{mode === "login" ? "Sign in" : "Create account"}</h1>
         <p className="muted">
           {mode === "login"
-            ? "Welcome back. Results come from simulated participants, not real users."
+            ? "Welcome back."
             : "Create your own workspace, or join a colleague's with an invitation code."}
         </p>
         {ended && mode === "login" && (

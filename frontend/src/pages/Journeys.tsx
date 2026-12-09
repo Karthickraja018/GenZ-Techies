@@ -13,6 +13,8 @@ export function Journeys() {
   const [inactive, setInactive] = useState(false);
   const journeys = useApi<JourneyDef[]>(`/api/journeys?include_inactive=${inactive}`);
   const apps = useApi<Application[]>("/api/applications?include_archived=true");
+  const [flat, setFlat] = useState(false);
+  const [search, setSearch] = useState("");
   const appName = (id: string) => (id === "demo-shop" ? "Built-in demo shop" : apps.data?.find((a) => a.id === id)?.name ?? id);
   return (
     <Page
@@ -30,28 +32,68 @@ export function Journeys() {
         <label className="check">
           <input type="checkbox" role="switch" checked={inactive} onChange={(e) => setInactive(e.target.checked)} /> Show inactive journeys
         </label>
+        <label className="check">
+          <input type="checkbox" role="switch" checked={!flat} onChange={(e) => setFlat(!e.target.checked)} /> Group by application
+        </label>
+        <label>
+          Search{" "}
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name or goal" />
+        </label>
         {journeys.data && <p className="muted small count">{journeys.data.length} journeys</p>}
       </div>
       <Load from={journeys}>
-        {(rows) => (
-          <div className="grid">
-            {rows.map((j) => (
-              <Card key={j.id} className="entry" title={<Link to={`/journeys/${j.id}`}>{j.name}</Link>}>
-                <p className="row">
-                  <Tag>{j.source === "builtin" ? "built in" : `version ${j.version}`}</Tag>
-                  <Tag>{appName(j.application_id)}</Tag>
-                  {!j.active && <Tag>inactive</Tag>}
-                </p>
-                <p>{j.goal}</p>
-                <p className="meta">
-                  Starts at {j.start_path || "/"}; success when the URL contains <code>{j.success.url_contains}</code>
-                  {j.success.text_contains && <> and the page shows "{j.success.text_contains}"</>}
-                  {j.success.js && " and the page condition holds"}.
-                </p>
-              </Card>
-            ))}
-          </div>
-        )}
+        {(all) => {
+          const term = search.trim().toLowerCase();
+          const rows = all.filter((j) => !term || `${j.name} ${j.goal}`.toLowerCase().includes(term));
+          const card = (j: JourneyDef) => (
+            <Card key={j.id} className="entry" title={<Link to={`/journeys/${j.id}`}>{j.name}</Link>}>
+              <p className="row">
+                <Tag>{j.source === "builtin" ? "built in" : `version ${j.version}`}</Tag>
+                {flat && <Tag>{appName(j.application_id)}</Tag>}
+                {!j.active && <Tag>inactive</Tag>}
+              </p>
+              <p>{j.goal}</p>
+              <p className="meta">
+                Starts at {j.start_path || "/"}; success when the URL contains <code>{j.success.url_contains}</code>
+                {j.success.text_contains && <> and the page shows "{j.success.text_contains}"</>}
+                {j.success.js && " and the page condition holds"}.
+              </p>
+            </Card>
+          );
+          if (rows.length === 0) return <Empty>No journeys match.</Empty>;
+          if (flat) return <div className="grid">{rows.map(card)}</div>;
+          const groups = new Map<string, JourneyDef[]>();
+          for (const j of rows) groups.set(j.application_id, [...(groups.get(j.application_id) ?? []), j]);
+          const archived = (id: string) => !!apps.data?.find((a) => a.id === id)?.archived;
+          const ids = [...groups.keys()].sort(
+            (a, b) =>
+              Number(b === "demo-shop") - Number(a === "demo-shop") ||
+              Number(archived(a)) - Number(archived(b)) ||
+              appName(a).localeCompare(appName(b)),
+          );
+          return (
+            <>
+              {ids.map((id) => {
+                const list = groups.get(id)!;
+                const envs = apps.data?.find((a) => a.id === id)?.environments.length;
+                return (
+                  <details key={id} className="group" open={!archived(id)}>
+                    <summary>
+                      <strong>{appName(id)}</strong>
+                      <span className="muted small">
+                        {" "}
+                        {list.length} {list.length === 1 ? "journey" : "journeys"}
+                        {envs !== undefined && `, ${envs} ${envs === 1 ? "environment" : "environments"}`}
+                        {archived(id) && ", archived"}
+                      </span>
+                    </summary>
+                    <div className="grid">{list.map(card)}</div>
+                  </details>
+                );
+              })}
+            </>
+          );
+        }}
       </Load>
       <LatestRuns />
     </Page>

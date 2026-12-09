@@ -1,10 +1,13 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { download, getText, post, remove } from "../api";
+import { download, post, remove } from "../api";
 import { useAction, useApi, useNames } from "../hooks";
 import { useSession } from "../session";
-import type { Briefing, FindingsReport, LlmUsage, Project, Run, RunMetrics } from "../types";
-import { Badge, Busy, Card, Confirm, Empty, ErrorNote, isActive, Load, Page, Stat, Table, Tag, Trace, when, words } from "../ui";
+import type { Briefing, FindingsReport, LlmUsage, Project, Run } from "../types";
+import { FixVerification, RerunButton, RerunPanel } from "../components/Rerun";
+import { ReportView } from "../components/ReportView";
+import { RunSummary } from "../components/RunSummary";
+import { Badge, Busy, Card, Confirm, Empty, ErrorNote, isActive, Load, Page, Table, Tag, Trace, when, words } from "../ui";
 
 type FullRun = Run & {
   cancel_requested?: boolean;
@@ -13,6 +16,7 @@ type FullRun = Run & {
     target?: { application_name: string; environment_name: string; base_url: string; preflight: { status: number; ms: number } };
     journey_snapshot?: { name: string; version: number; source: string };
     started_by?: { name: string };
+    rerun_of?: string;
   };
 };
 
@@ -21,10 +25,9 @@ export default function RunDetail() {
   const { canWrite, isOwner } = useSession();
   const run = useApi<FullRun>(`/api/runs/${runId}`, (r) => !r || isActive(r.status));
   const done = run.data?.status === "done";
-  const metrics = useApi<RunMetrics>(done ? `/api/runs/${runId}/metrics` : null);
   const briefing = useApi<Briefing>(`/api/runs/${runId}/briefing`);
   const project = useApi<Project>(run.data?.request.project_id ? `/api/projects/${run.data.request.project_id}` : null);
-  const [report, setReport] = useState<string>();
+  const [report, setReport] = useState(false);
   const [doing, setDoing] = useState(""); // which export button is working
   const action = useAction();
   const act = (what: string, task: () => Promise<void>, success?: string) => {
@@ -65,6 +68,7 @@ export default function RunDetail() {
                 <Link className="button" to={`/compare?a=${runId}`}>
                   Compare
                 </Link>
+                <RerunButton />
               </>
             )}
           </>
@@ -78,18 +82,14 @@ export default function RunDetail() {
           const longest = Math.max(1, ...r.summary.map((s) => s.steps));
           return (
             <>
-              {done && (
-                <Load from={metrics} rows={1}>
-                  {(m) => (
-                    <div className="stats">
-                      <Stat label="Journey completion" value={`${m.journey_completion_rate}%`} hint={`${m.personas} participants`} />
-                      <Stat label="Findings" value={m.total_findings} to={`/runs/${runId}/findings`} />
-                      <Stat label="Reviewed" value={`${m.reviewed} of ${m.total_findings}`} />
-                      <Stat label="Accepted of reviewed" value={m.finding_acceptance_rate === null ? "n/a" : `${m.finding_acceptance_rate}%`} />
-                    </div>
-                  )}
-                </Load>
+              {r.request.rerun_of && (
+                <p className="note info">
+                  Rerun of <Link to={`/runs/${r.request.rerun_of}`}>{r.request.rerun_of}</Link>.
+                </p>
               )}
+              {done && <RunSummary runId={runId!} />}
+              {done && r.request.rerun_of && <FixVerification runId={runId!} />}
+              {!isActive(r.status) && <RerunPanel runId={runId!} />}
               <div className="split even">
               <Card title="Progress" aside={<Badge value={r.status} />}>
                 <p role="status">
@@ -236,7 +236,7 @@ export default function RunDetail() {
                 <div className="grid">
                   <Card title="Report and export">
                     <div className="row">
-                      <Busy busy={action.busy && doing === "view"} disabled={action.busy} aria-expanded={!!report} onClick={() => act("view", async () => setReport(report ? undefined : await getText(`/api/runs/${runId}/report`)))}>
+                      <Busy busy={action.busy && doing === "view"} disabled={action.busy} aria-expanded={!!report} onClick={() => setReport(!report)}>
                         {report ? "Hide report" : "View report"}
                       </Busy>
                       <Busy busy={action.busy && doing === "md"} disabled={action.busy} onClick={() => act("md", () => download(`/api/runs/${runId}/report`, `report-${runId}.md`), "Markdown report downloaded")}>
@@ -250,11 +250,11 @@ export default function RunDetail() {
                       </Busy>
                     </div>
                     <p className="muted small">Reports include current review decisions. Exports are recorded in the activity log.</p>
-                    {report && <pre className="report">{report}</pre>}
                   </Card>
                   {canWrite && <JiraExport runId={runId!} />}
                 </div>
               )}
+              {done && report && <ReportView runId={runId!} />}
               {!isActive(r.status) && (canWrite || isOwner) && (
                 <RunActions runId={runId!} done={done} reloadRun={run.reload} />
               )}

@@ -7,6 +7,7 @@ match only links new evidence and adds context for the reviewer.
 """
 import asyncio
 import logging
+import secrets
 import time
 
 from .behaviour.observations import page_of
@@ -209,3 +210,14 @@ async def link_findings(store, run: dict, report: dict, results: list[dict] | No
         issue["absent_in"] = issue.get("absent_in", [])[-30:]
         await store.save_record("knowledge", {**issue, "updated_at": now})
     return {"linked": linked, "issues_updated": len(touched)}
+
+
+def fix_note(who, project_id: str, journey_id: str, version: str, title: str, content: str, run_id: str | None) -> dict:
+    """A fix note written when a run is repeated after changes: the next briefing hands it to the participants."""
+    now = time.time()
+    return {"id": f"kn_{secrets.token_hex(5)}", "workspace_id": who.workspace_id, "project_id": project_id,
+            "item_type": "fix_note", "title": title[:160], "content": content[:4000], "status": "active",
+            "severity": None, "owner": "", "application_id": None, "environment_id": None, "app_version": version,
+            "journey_id": journey_id, "page": "", "run_id": run_id, "persona": None, "step": None,
+            "source_type": "human", "author": who.actor, "created_at": now, "updated_at": now,
+            "revisions": [], "evidence": [], "absent_in": []}

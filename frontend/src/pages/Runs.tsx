@@ -38,6 +38,7 @@ export function RunTable({ runs }: { runs: RunListItem[] }) {
             <span className="row-actions">
               <Link to={`/runs/${r.run_id}/replay`}>Replay</Link>
               {r.status === "done" && <Link to={`/runs/${r.run_id}/findings`}>Findings</Link>}
+              {!isActive(r.status) && <Link to={`/runs/${r.run_id}?rerun=1`}>Rerun</Link>}
             </span>
           </td>
         </tr>

@@ -27,7 +27,7 @@ export default function Dashboard() {
   return (
     <Page
       title="Dashboard"
-      intro="Synthetic test activity, findings and the work waiting for a reviewer."
+      intro="Test activity, findings and the work waiting for a reviewer."
       actions={
         <>
           <label className="inline-filter">

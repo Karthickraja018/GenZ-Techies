@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
-from .. import aggregate, config, findings, knowledge, llm_keys, maintenance, pipeline, security, worker
+from .. import aggregate, config, findings, knowledge, llm_keys, maintenance, pipeline, run_summary, security, worker
 from ..agent.agent import feedback_ms
 from ..findings import reviews as review_log
 from ..llm import ledger as ledgers
@@ -194,6 +194,11 @@ async def _check_run_limits(store, workspace_id: str):
 
 @router.post("/api/runs", status_code=202)
 async def start_run(body: StartRun, request: Request, who: Principal = Depends(writer)):
+    return await _start(body, request, who)
+
+
+async def _start(body: StartRun, request: Request, who: Principal, rerun_of: str | None = None,
+                 change_note: str = "") -> dict:
     store = request.app.state.store
     if body.twins and "personas" in body.model_fields_set:
         raise HTTPException(400, "give either personas or twins, not both")
@@ -234,6 +239,12 @@ async def start_run(body: StartRun, request: Request, who: Principal = Depends(w
             raise HTTPException(400, str(e))
         request_data.update(personas=body.twins, twins=body.twins, use_history=body.use_history,
                             twin_snapshots=snapshots)
+    if rerun_of:
+        request_data["rerun_of"] = rerun_of
+    if change_note and body.project_id:  # participants read what changed, as a fix note in the project's knowledge
+        await store.save_record("knowledge", knowledge.fix_note(
+            who, body.project_id, body.journey, body.version, f"Changes before the rerun of {rerun_of}", change_note,
+            rerun_of))
     request_data["briefing"] = await knowledge.briefing(store, who.workspace_id, body.project_id,
                                                         body.application_id, body.journey)
     await store.create_run({"id": run_id, "status": "queued", "request": request_data, "summary": [],
@@ -241,6 +252,67 @@ async def start_run(body: StartRun, request: Request, who: Principal = Depends(w
                             "claimed_by": None, "heartbeat_at": None, "finished_at": None})
     await audit(store, who, "run.queued", f"run:{run_id}", f"{body.journey} {body.version}")
     return {"run_id": run_id, "status": "queued"}
+
+
+class Rerun(BaseModel):
+    version: str | None = Field(None, max_length=40, description="Test another build, e.g. the fixed one.")
+    change_note: str = Field("", max_length=4000, description="What was changed; participants receive it as context.")
+
+
+@router.post("/api/runs/{run_id}/rerun", status_code=202)
+async def rerun(run_id: str, body: Rerun, request: Request, who: Principal = Depends(writer)):
+    """Start the same test again after fixes. The journey, participants, application and environment come from the
+    original run; the address of the environment, the journey definition and the twins are read afresh, so a fix
+    deployed to a new address, an edited journey and updated twins are all picked up."""
+    store = request.app.state.store
+    old = await _run(request, run_id, who)
+    if old["status"] in ACTIVE:
+        raise HTTPException(409, "this run is still in progress; wait for it to finish or cancel it")
+    req = old["request"]
+    target = req.get("target") or {}
+    twins = req.get("twins")
+    try:
+        start = StartRun(
+            journey=req["journey"], version=body.version or req["version"], project_id=req.get("project_id"),
+            application_id=req.get("application_id") or target.get("application_id"),
+            environment_id=target.get("environment_id"),
+            **({"twins": twins, "use_history": req.get("use_history", True)} if twins
+               else {"personas": req["personas"]}))
+    except ValueError as e:
+        raise HTTPException(400, f"this run cannot be repeated: {e}")
+    try:
+        started = await _start(start, request, who, rerun_of=run_id, change_note=body.change_note.strip())
+    except HTTPException as e:
+        if e.status_code == 404 and "journey" in str(e.detail):
+            raise HTTPException(400, "the journey of this run no longer exists")
+        raise
+    await audit(store, who, "run.rerun", f"run:{started['run_id']}", f"repeat of {run_id}")
+    return {**started, "rerun_of": run_id}
+
+
+@router.get("/api/runs/{run_id}/summary")
+async def run_summary_view(run_id: str, request: Request, who: Principal = Depends(principal)):
+    """Headline, completion, findings by priority, top issues and the change since the previous run."""
+    run = await _run(request, run_id, who)
+    return await run_summary.build(request.app.state.store, run)
+
+
+@router.get("/api/runs/{run_id}/fix-verification")
+async def fix_verification(run_id: str, request: Request, who: Principal = Depends(principal)):
+    """For a rerun: which findings of the original run are fixed, still present, or new."""
+    run = await _run(request, run_id, who)
+    original = run["request"].get("rerun_of")
+    if not original:
+        raise HTTPException(404, "this run is not a rerun")
+    store = request.app.state.store
+    before, after = await asyncio.gather(store.get_run(original), store.get_report(run_id))
+    if not before or run_workspace(before) != who.workspace_id:
+        raise HTTPException(404, "the original run no longer exists")
+    old_report, reviews = await asyncio.gather(store.get_report(original), store.get_reviews(original))
+    result = run_summary.verify_fixes(findings.apply_reviews(old_report, reviews) if old_report else None, after)
+    if result is None:
+        raise HTTPException(404, "findings of one of the two runs are not available yet")
+    return {"run_id": run_id, "original_run_id": original, **result}
 
 
 @router.get("/api/runs")
@@ -370,8 +442,9 @@ async def all_findings(request: Request, project_id: str | None = None, status: 
 @router.get("/api/runs/{run_id}/findings.csv", response_class=PlainTextResponse)
 async def run_findings_csv(run_id: str, request: Request, who: Principal = Depends(principal)):
     report = await _report(request, run_id, who)
+    run = await _run(request, run_id, who)
     await audit(request.app.state.store, who, "export.csv", f"run:{run_id}", f"{len(report['findings'])} findings")
-    return PlainTextResponse(findings.render_csv(run_id, report), media_type="text/csv; charset=utf-8",
+    return PlainTextResponse(findings.render_csv(run_id, report, run), media_type="text/csv; charset=utf-8",
                              headers={"Content-Disposition": f'attachment; filename="findings-{run_id}.csv"'})
 
 
