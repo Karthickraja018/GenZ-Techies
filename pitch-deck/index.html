@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PersonaPilot — Animated Pitch</title>
+<meta name="claude:search" content="An animated, interactive 16-slide pitch deck for PersonaPilot, an AI user-experience testing platform. Cartoon avatars for a shopper, business owners, three simulated customers and a robot pilot walk through the story; viewers click through steps, scrub a replay, run a persona race, toggle V1 vs V2 and try revenue and ROI calculators. Dark navy with coral and teal accents. Also known as a startup pitch slideshow.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400..700&family=Nunito+Sans:wght@400;600;700;800&display=swap">
+<style>
+:root{--ink:#0F1A36;--ink2:#18264D;--ink3:#22335F;--paper:#F7F1E5;--coral:#FF6F4F;--teal:#22C3B0;--gold:#FFC857;--mute:#AEB9D8;--bad:#FF8A7A;--ok:#5EE0B5}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#060B1A;overflow:hidden;font-family:'Nunito Sans',Arial,sans-serif;color:#EEF2FF}
+#stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;transform:translate(-50%,-50%) scale(var(--s,1));transform-origin:center;background:var(--ink);overflow:hidden}
+.slide{position:absolute;inset:0;padding:84px 110px;opacity:0;visibility:hidden;transition:opacity .5s,visibility .5s;background:radial-gradient(1200px 700px at 85% 0%,#22366d 0%,transparent 60%),radial-gradient(900px 600px at 0% 100%,#1b2d5c 0%,transparent 60%),var(--ink)}
+.slide.active{opacity:1;visibility:visible}
+.slide.alt{background:radial-gradient(1200px 700px at 10% 0%,#2b2a63 0%,transparent 60%),radial-gradient(900px 600px at 100% 100%,#123c55 0%,transparent 60%),var(--ink)}
+h1,h2,h3{font-family:Fredoka,'Trebuchet MS',sans-serif;margin:0;font-weight:600}
+h2{font-size:68px;line-height:1.05;margin-top:8px}
+h3{font-size:36px}
+.eyebrow{color:var(--coral);font:800 24px 'Nunito Sans';letter-spacing:.18em;text-transform:uppercase}
+.lead{font-size:32px;line-height:1.35;color:var(--mute);margin:14px 0 0;max-width:1100px}
+b,strong{font-weight:800}
+.coral{color:var(--coral)}.teal{color:var(--teal)}.gold{color:var(--gold)}
+.abs{position:absolute}
+.in{opacity:0}.slide.active .in{animation:fadeUp .8s cubic-bezier(.2,.8,.2,1) both;animation-delay:var(--d,0s)}
+@keyframes fadeUp{from{opacity:0;transform:translateY(34px)}to{opacity:1;transform:none}}
+.st{opacity:0;transform:translateY(30px) scale(.98);transition:opacity .6s,transform .6s;pointer-events:none}
+.st.on{opacity:1;transform:none;pointer-events:auto}
+.st.gone{opacity:0!important;pointer-events:none}
+.card{background:var(--paper);color:var(--ink);border-radius:26px;padding:26px 30px;box-shadow:0 18px 40px rgba(0,0,0,.28)}
+.glass{background:rgba(255,255,255,.07);border:1.5px solid rgba(255,255,255,.15);border-radius:26px;padding:26px 30px}
+.bubble{position:absolute;background:#fff;color:var(--ink);border-radius:26px;padding:20px 28px;font:700 30px/1.25 'Nunito Sans';box-shadow:0 16px 36px rgba(0,0,0,.32)}
+.bubble:after{content:"";position:absolute;width:26px;height:26px;background:#fff;transform:rotate(45deg);border-radius:4px}
+.bubble.tl:after{left:-10px;top:42px}.bubble.tr:after{right:-10px;top:42px}.bubble.bl:after{left:50px;bottom:-10px}
+.avw{position:absolute}
+.avw svg{width:100%;height:100%;overflow:visible}.avw[data-head] svg{overflow:hidden}
+.av .eyes{animation:blink 4.5s infinite;transform-box:fill-box;transform-origin:center}
+@keyframes blink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
+.bob{animation:bob 3.4s ease-in-out infinite}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-12px)}}
+.ghost{filter:grayscale(1);opacity:.28;transition:all 1s}
+.chip{display:inline-block;padding:8px 20px;border-radius:999px;background:rgba(255,255,255,.1);border:1.5px solid rgba(255,255,255,.2);font:700 24px 'Nunito Sans';margin:0 10px 10px 0}
+.chip.coral{background:var(--coral);border-color:var(--coral);color:#2A0D06}
+.chip.teal{background:var(--teal);border-color:var(--teal);color:#05302B}
+.chip.gold{background:var(--gold);border-color:var(--gold);color:#3A2A00}
+.btn{font:800 26px 'Nunito Sans';border:0;border-radius:16px;padding:14px 28px;cursor:pointer;background:var(--coral);color:#2A0D06;transition:transform .15s,filter .15s}
+.btn:hover{transform:translateY(-2px);filter:brightness(1.08)}
+.btn.teal{background:var(--teal);color:#05302B}.btn.ghostb{background:rgba(255,255,255,.12);color:#fff;border:1.5px solid rgba(255,255,255,.25)}
+.btn:disabled{opacity:.35;cursor:not-allowed;transform:none}
+.tag{font:700 22px 'Nunito Sans';color:var(--mute);font-style:italic}
+.win{background:#fff;color:#1b2540;border-radius:22px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.4)}
+.win .bar{height:50px;background:#E5EAF6;display:flex;gap:10px;align-items:center;padding:0 20px}
+.win .bar i{width:15px;height:15px;border-radius:50%;background:#ff6f6f}.win .bar i:nth-child(2){background:#ffcb5b}.win .bar i:nth-child(3){background:#5ad28a}
+.win .bar span{margin-left:18px;background:#fff;border-radius:10px;padding:4px 18px;font:600 20px 'Nunito Sans';color:#68739a;flex:1}
+.row{display:flex;align-items:center;gap:20px}
+input[type=range]{width:100%;accent-color:var(--coral);height:34px}
+.sl{margin-bottom:12px}.sl .lab{display:flex;justify-content:space-between;font:700 26px 'Nunito Sans';margin-bottom:2px}.sl .lab em{font-style:normal;color:var(--gold)}
+.big{font:600 92px/1 Fredoka;color:var(--gold)}
+@keyframes pulse{0%,100%{transform:scale(1);opacity:.85}50%{transform:scale(1.12);opacity:1}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes float{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-18px) rotate(1deg)}}
+.blob{position:absolute;border-radius:50%;filter:blur(70px);opacity:.35}
+/* controls */
+#ctl{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;background:rgba(8,13,30,.82);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:8px 14px;z-index:20;transition:opacity .4s;font:700 14px 'Nunito Sans'}
+#ctl.hide{opacity:0}
+#ctl button{background:rgba(255,255,255,.1);color:#fff;border:0;border-radius:999px;min-width:38px;height:38px;cursor:pointer;font:800 15px 'Nunito Sans';padding:0 12px}
+#ctl button:hover{background:var(--coral);color:#2A0D06}
+#dots{display:flex;gap:6px}#dots i{width:10px;height:10px;border-radius:50%;background:rgba(255,255,255,.25);cursor:pointer}#dots i.on{background:var(--coral);transform:scale(1.35)}
+#clock{color:var(--mute);min-width:52px;text-align:center}
+#hint{color:var(--mute);min-width:120px;text-align:center}
+#notes{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);width:min(980px,92vw);background:rgba(8,13,30,.94);border:1px solid rgba(255,255,255,.2);border-radius:18px;padding:16px 22px;font:600 17px/1.45 'Nunito Sans';color:#EEF2FF;z-index:19;display:none}
+#notes b{color:var(--gold)}#notes.show{display:block}
+#bar{position:fixed;left:0;top:0;height:5px;background:linear-gradient(90deg,var(--coral),var(--gold));z-index:25;transition:width .4s}
+#tag{position:absolute;left:110px;bottom:30px;font:700 20px 'Nunito Sans';color:rgba(174,185,216,.7);letter-spacing:.06em;z-index:3}
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div id="stage">
+
+<!-- 1 TITLE -->
+<section class="slide" data-t="Opening · 0:00">
+  <div class="blob" style="width:600px;height:600px;background:var(--coral);left:-120px;top:-160px"></div>
+  <div class="blob" style="width:700px;height:700px;background:var(--teal);right:-200px;bottom:-260px"></div>
+  <div class="abs" style="left:110px;top:230px;width:980px">
+    <div class="eyebrow in" style="--d:.1s">Team GenZ Techies · Akilraj K R</div>
+    <h1 class="in" style="--d:.25s;font-size:150px;line-height:1;margin:18px 0 10px">Persona<span class="coral">Pilot</span></h1>
+    <p class="in" style="--d:.45s;font-size:40px;line-height:1.3;color:#DCE4FF;margin:0 0 40px">AI-powered user experience testing, with virtual customers who explore your app before real ones do.</p>
+    <div class="in glass" style="--d:.7s;display:inline-block;font:italic 600 40px/1.3 Fredoka;color:var(--gold)">“The customer who left without complaining.”</div>
+  </div>
+  <div class="abs" style="left:1100px;top:190px;width:700px;height:700px;transform:scale(.92)">
+    <div class="abs" style="inset:50px;border:3px dashed rgba(255,255,255,.18);border-radius:50%"></div>
+    <div class="abs" style="inset:0;animation:spin 28s linear infinite">
+      <div class="abs" style="left:290px;top:-10px;width:180px;height:200px"><div style="animation:spin 28s linear infinite reverse;width:100%;height:100%"><div class="avw" data-av="arun" data-head style="inset:0"></div></div></div>
+      <div class="abs" style="left:570px;top:430px;width:180px;height:200px"><div style="animation:spin 28s linear infinite reverse;width:100%;height:100%"><div class="avw" data-av="meena" data-head style="inset:0"></div></div></div>
+      <div class="abs" style="left:20px;top:430px;width:180px;height:200px"><div style="animation:spin 28s linear infinite reverse;width:100%;height:100%"><div class="avw" data-av="karthik" data-head style="inset:0"></div></div></div>
+    </div>
+    <div class="avw" data-robot style="left:210px;top:200px;width:340px;height:400px;animation:float 4s ease-in-out infinite"></div>
+  </div>
+</section>
+
+<!-- 2 SHOPPER -->
+<section class="slide" data-t="Opening · 0:00–1:30">
+  <div class="eyebrow">1 · The panel’s own story</div>
+  <h2>You have been this customer</h2>
+  <div class="abs" style="left:110px;top:290px;width:1700px;height:400px">
+    <div class="card st" data-st="1" style="left:0;width:300px;position:absolute;height:370px"><div style="font-size:60px">🔎</div><h3 style="margin-top:6px">Search</h3><p style="font-size:26px;margin:10px 0 0">Spends time finding the right product.</p></div>
+    <div class="card st" data-st="1" style="left:340px;width:300px;position:absolute;height:370px"><div style="font-size:60px">⭐</div><h3 style="margin-top:6px">Compare</h3><p style="font-size:26px;margin:10px 0 0">Checks prices and reviews. Decision made.</p></div>
+    <div class="card st" data-st="1" style="left:680px;width:300px;position:absolute;height:370px"><div style="font-size:60px">🛒</div><h3 style="margin-top:6px">Add to cart</h3><p style="font-size:26px;margin:10px 0 0">Comfortable with the price. Ready to buy.</p></div>
+    <div class="card st" data-st="2" style="left:1020px;width:300px;position:absolute;height:370px;background:#FFE3DC;border:4px solid var(--coral)"><div style="font-size:60px">🧱</div><h3 style="margin-top:6px">Checkout wall</h3><p style="font-size:26px;margin:8px 0 0;line-height:1.3">Create an account.<br>Enter the address <i>again</i>.<br>Page 1 of 4…<br>What do I do next?</p></div>
+    <div class="card st" data-st="3" style="left:1360px;width:300px;position:absolute;height:370px;background:#DDF7F2"><div style="font-size:60px">🏃</div><h3 style="margin-top:6px">Competitor app</h3><p style="font-size:26px;margin:10px 0 0">Switched within seconds.</p></div>
+  </div>
+  <div class="avw st on" id="shopper" data-av="customer" style="left:150px;top:720px;width:190px;height:230px;transition:left 1s cubic-bezier(.5,0,.2,1),filter 1s,opacity 1s"></div>
+  <div class="bubble tl st" data-st="3" data-hs="4" style="left:1300px;top:735px;width:430px">“Okay, let me check another application.”</div>
+  <div class="glass st" data-st="4" style="position:absolute;left:380px;top:735px;width:1020px">
+    <div style="font:600 40px/1.25 Fredoka">How many of us contact the company to explain why we left?</div>
+    <div style="font-size:30px;color:var(--mute);margin-top:10px">We simply close the app. An organisation loses a potential customer, and may never understand why.</div>
+  </div>
+  <div class="tag abs" style="left:380px;top:1010px;display:none">.</div>
+</section>
+
+<!-- 3 BUSINESS SIDE -->
+<section class="slide alt" data-t="Business view · 1:30–3:00">
+  <div class="eyebrow">2 · The other side of the table</div>
+  <h2>We paid to bring them here</h2>
+  <div class="avw bob" data-av="owner" style="left:110px;top:470px;width:300px;height:360px"></div>
+  <div class="bubble tl" style="left:440px;top:330px;width:560px">Developers, designers, analysts, testers, campaigns, offers… we invested in all of it.</div>
+  <div class="abs" style="left:1040px;top:260px;width:760px">
+    <div class="st" data-st="1">
+      <span class="chip gold">💻 Developers</span><span class="chip gold">🎨 Designers</span><span class="chip gold">📊 Business analysts</span><span class="chip gold">🧪 Testers</span><span class="chip gold">📣 Marketing</span><span class="chip gold">🏷️ Promotional offers</span>
+    </div>
+    <div class="glass st" data-st="2" style="margin-top:26px;display:flex;gap:24px;align-items:center">
+      <div class="avw" data-av="customer" data-head style="position:relative;width:130px;height:150px;flex:none"></div>
+      <div><h3 class="teal">Customer reached checkout</h3><div style="font-size:26px;color:var(--mute)">Product selected. Added to cart. Final stage of purchase.</div></div>
+    </div>
+    <div class="card st" data-st="3" style="margin-top:26px;background:#FFE3DC;border:4px solid var(--coral)">
+      <h3 style="color:#B3351A">Lost to a confusing checkout</h3><div style="font-size:27px;margin-top:6px">We lost them because of the application itself.</div>
+    </div>
+  </div>
+</section>
+
+<!-- 4 CALC -->
+<section class="slide" data-t="Business view · 1:30–3:00">
+  <div class="eyebrow">2 · The business concern</div>
+  <h2>What a small leak is worth</h2>
+  <p class="lead">Hypothetical numbers. Drag the sliders to try your own app.</p>
+  <div class="avw bob" id="calcAv" data-av="owner" style="left:110px;top:520px;width:280px;height:340px"></div>
+  <div class="glass abs" style="left:450px;top:380px;width:760px">
+    <div class="sl"><div class="lab">Checkout attempts per day <em id="vAtt"></em></div><input type="range" id="rAtt" min="1000" max="50000" step="1000" value="10000"></div>
+    <div class="sl"><div class="lab">Abandoned for an avoidable usability issue <em id="vPct"></em></div><input type="range" id="rPct" min="0.5" max="5" step="0.5" value="1"></div>
+    <div class="sl" style="margin-bottom:0"><div class="lab">Average order value <em id="vAov"></em></div><input type="range" id="rAov" min="500" max="5000" step="100" value="2000"></div>
+  </div>
+  <div class="card abs" style="left:1260px;top:380px;width:550px;height:420px;display:flex;flex-direction:column;justify-content:center;text-align:center">
+    <div style="font:700 26px 'Nunito Sans';color:#5a6488">Potential purchases at risk, every day</div>
+    <div id="oPur" style="font:600 70px Fredoka;color:var(--ink)"></div>
+    <div style="font:700 26px 'Nunito Sans';color:#5a6488;margin-top:8px">Value exposed every day</div>
+    <div id="oVal" style="font:600 84px Fredoka;color:#E0502F"></div>
+  </div>
+  <div class="tag abs" style="left:450px;top:830px;width:1360px;font-size:24px">Even a small improvement could have meaningful value, but we would need real customer data to see how much is recoverable.</div>
+</section>
+
+<!-- 5 TESTING GAP -->
+<section class="slide alt" data-t="Why testing alone is not enough · 3:00–4:00">
+  <div class="eyebrow">3 · The gap</div>
+  <h2>The test passed. The customer still left.</h2>
+  <div class="avw bob" data-av="tester" style="left:110px;top:400px;width:260px;height:320px"></div>
+  <div class="card abs" style="left:400px;top:410px;width:560px">
+    <div style="font:800 22px 'Nunito Sans';color:#5a6488;letter-spacing:.1em">TEST CASE</div>
+    <div style="font:700 30px/1.3 'Nunito Sans';margin:6px 0 14px">Click “Proceed to Checkout”.<br>Expect: checkout page opens.</div>
+    <div class="st" data-st="1" style="display:inline-block;border:5px solid #1BA37D;color:#1BA37D;border-radius:14px;padding:4px 22px;font:700 44px Fredoka;transform:rotate(-6deg)">PASS ✓</div>
+  </div>
+  <div class="abs" style="left:1010px;top:340px;width:790px">
+    <div class="glass st" data-st="2" style="margin-bottom:18px;display:flex;gap:22px;align-items:center"><div class="avw" data-av="arun" data-head style="position:relative;width:96px;height:110px;flex:none"></div><div style="font:700 28px/1.3 'Nunito Sans'"><b class="gold">First-time customer</b><br>takes thirty seconds to find the button.</div></div>
+    <div class="glass st" data-st="3" style="margin-bottom:18px;display:flex;gap:22px;align-items:center"><div class="avw" data-av="senior" data-head style="position:relative;width:96px;height:110px;flex:none"></div><div style="font:700 28px/1.3 'Nunito Sans'"><b class="gold">Elderly customer</b><br>struggles to read the label.</div></div>
+    <div class="glass st" data-st="4" style="margin-bottom:18px;display:flex;gap:22px;align-items:center"><div class="avw" data-av="meena" data-head style="position:relative;width:96px;height:110px;flex:none"></div><div style="font:700 28px/1.3 'Nunito Sans'"><b class="gold">Keyboard user</b><br>cannot reach it at all.</div></div>
+    <div class="glass st" data-st="5" style="display:flex;gap:22px;align-items:center"><div class="avw" data-av="karthik" data-head data-mood="neutral" style="position:relative;width:96px;height:110px;flex:none"></div><div style="font:700 28px/1.3 'Nunito Sans'"><b class="gold">Impatient customer</b><br>decides the whole thing takes too long.</div></div>
+  </div>
+  <div class="abs st" data-st="6" style="left:110px;top:800px;width:900px;font:600 44px/1.2 Fredoka">The functionality works, but the <span class="coral">experience</span> can still be difficult.</div>
+  <div class="abs st" data-st="6" style="left:110px;top:910px;width:900px;font-size:28px;color:var(--mute)">What if QA had a group of virtual customers on demand?</div>
+</section>
+
+<!-- 6 INTRODUCING -->
+<section class="slide" data-t="Introducing PersonaPilot · 4:00–4:45">
+  <div class="eyebrow">4 · The solution</div>
+  <h2>Meet PersonaPilot</h2>
+  <div class="abs" style="left:110px;top:300px;width:520px">
+    <div class="card st" data-st="1" style="margin-bottom:24px;display:flex;gap:18px;align-items:center"><span style="font-size:52px">🛍️</span><div><h3>Your application</h3><div style="font-size:24px">Give us the app.</div></div></div>
+    <div class="card st" data-st="1" style="margin-bottom:24px;display:flex;gap:18px;align-items:center"><span style="font-size:52px">🎯</span><div><h3>Your goal</h3><div style="font-size:24px">What should a customer achieve?</div></div></div>
+    <div class="card st" data-st="1" style="display:flex;gap:18px;align-items:center"><span style="font-size:52px">🧑‍🤝‍🧑</span><div><h3>Your customer type</h3><div style="font-size:24px">Who should we simulate?</div></div></div>
+  </div>
+  <svg class="abs st" data-st="2" style="left:640px;top:380px" width="200" height="300" viewBox="0 0 200 300"><g stroke="#FFC857" stroke-width="5" fill="none" stroke-linecap="round" stroke-dasharray="14 12"><path d="M0 40 C100 40 100 150 190 150"><animate attributeName="stroke-dashoffset" from="52" to="0" dur="1.2s" repeatCount="indefinite"/></path><path d="M0 150 H190"><animate attributeName="stroke-dashoffset" from="52" to="0" dur="1.2s" repeatCount="indefinite"/></path><path d="M0 260 C100 260 100 150 190 150"><animate attributeName="stroke-dashoffset" from="52" to="0" dur="1.2s" repeatCount="indefinite"/></path></g></svg>
+  <div class="abs st" data-st="2" style="left:850px;top:290px;width:340px;height:420px">
+    <div class="abs" style="left:-30px;top:30px;width:400px;height:400px;border-radius:50%;border:4px solid var(--teal);animation:pulse 2.2s infinite"></div>
+    <div class="avw" data-robot style="inset:0;animation:float 4s ease-in-out infinite"></div>
+  </div>
+  <div class="bubble bl st" data-st="2" style="left:830px;top:140px;width:420px;font-size:26px;display:none"></div>
+  <div class="abs" style="left:1260px;top:290px;width:540px">
+    <div class="glass st" data-st="3" style="margin-bottom:24px"><h3 class="teal">Observes interactions</h3><div style="font-size:25px;color:var(--mute)">Through a real browser.</div></div>
+    <div class="glass st" data-st="3" style="margin-bottom:24px"><h3 class="teal">Identifies difficulties</h3><div style="font-size:25px;color:var(--mute)">Where each customer struggled.</div></div>
+    <div class="glass st" data-st="3"><h3 class="teal">Provides findings</h3><div style="font-size:25px;color:var(--mute)">For the team to investigate.</div></div>
+  </div>
+  <div class="abs st" data-st="4" style="left:110px;top:830px;width:1700px;font:600 44px/1.2 Fredoka;text-align:center">Experience your application through <span class="coral">different customers</span>, before you release it.</div>
+</section>
+
+<!-- 7 DASHBOARD -->
+<section class="slide alt" data-t="Live demo · 4:45–9:00">
+  <div class="eyebrow">5.1–5.2 · Live demo</div>
+  <h2>Pick an app. Give it a goal.</h2>
+  <div class="avw bob" data-av="po" style="left:110px;top:470px;width:250px;height:310px"></div>
+  <div class="bubble tl" style="left:380px;top:360px;width:420px;font-size:26px">The updated checkout ships tomorrow. Will every customer complete a purchase?</div>
+  <div class="win abs" style="left:840px;top:290px;width:970px">
+    <div class="bar"><i></i><i></i><i></i><span>personapilot.app / projects</span></div>
+    <div style="padding:26px 30px;min-height:610px">
+      <div style="font:800 20px 'Nunito Sans';color:#7a86ad;letter-spacing:.12em">PROJECTS · ONE WORKSPACE PER TEAM</div>
+      <div id="projGrid" style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:14px 0 24px"></div>
+      <div class="st" data-st="1">
+        <div style="font:800 20px 'Nunito Sans';color:#7a86ad;letter-spacing:.12em">NEW RUN · BUSINESS OBJECTIVE</div>
+        <div id="goalBox" style="margin-top:10px;border:3px solid var(--teal);border-radius:16px;padding:18px 22px;font:700 28px/1.35 'Nunito Sans';min-height:120px;background:#F2FBF9"></div>
+        <div style="margin-top:12px;font-size:23px;color:#5a6488">No click-by-click script. The AI decides the next action.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 8 TWINS -->
+<section class="slide" data-t="Live demo · 4:45–9:00">
+  <div class="eyebrow">5.3 · Digital twins</div>
+  <h2>Three customers, one website</h2>
+  <p class="lead">Click a customer to meet them.</p>
+  <div id="twins" class="abs" style="left:110px;top:330px;width:1700px;display:flex;gap:28px"></div>
+  <div class="abs st" data-st="1" style="left:110px;top:800px;width:1700px">
+    <div style="font:800 22px 'Nunito Sans';color:var(--coral);letter-spacing:.14em;margin-bottom:10px">CUSTOM TWINS FOR EVERY CLIENT</div>
+    <span class="chip teal">🏦 Banking: first-time account holder</span><span class="chip teal">🛡️ Insurance: first-time claim</span><span class="chip teal">✈️ Travel: frequent traveller booking fast</span><span class="chip gold">🧠 Remembers approved observations between releases</span>
+  </div>
+</section>
+
+<!-- 9 RACE -->
+<section class="slide alt" data-t="Live demo · 4:45–9:00">
+  <div class="eyebrow">5.3 · Execution</div>
+  <h2>Same product. Same site. Different paths.</h2>
+  <div class="row abs" style="left:110px;top:240px"><button class="btn" id="runRace">▶ Run on V1</button><span class="tag" id="raceMsg">Illustrative walkthrough of our demo shop, version 1.</span></div>
+  <div class="abs" style="left:110px;top:330px;width:1700px">
+    <div style="margin-left:330px;display:flex;font:800 22px 'Nunito Sans';color:var(--mute);letter-spacing:.06em;position:relative;height:40px">
+      <span style="position:absolute;left:0;transform:translateX(-50%)">FIND</span><span style="position:absolute;left:25%;transform:translateX(-50%)">PRODUCT</span><span style="position:absolute;left:50%;transform:translateX(-50%)">CART</span><span style="position:absolute;left:75%;transform:translateX(-50%)">CHECKOUT</span><span style="position:absolute;left:100%;transform:translateX(-50%)">PAID 🎉</span>
+    </div>
+    <div id="lanes"></div>
+  </div>
+</section>
+
+<!-- 10 REPLAY -->
+<section class="slide" data-t="Live demo · 4:45–9:00">
+  <div class="eyebrow">5.4 · Execution and replay</div>
+  <h2>Go back to the exact moment</h2>
+  <div class="abs" style="left:110px;top:240px;width:700px" id="repTabs"></div>
+  <div class="win abs" style="left:110px;top:310px;width:1050px">
+    <div class="bar"><i></i><i></i><i></i><span id="repUrl">demoshop.app</span></div>
+    <div id="repScreen" style="height:560px;position:relative;overflow:hidden"></div>
+  </div>
+  <div class="abs" style="left:1210px;top:310px;width:600px">
+    <div class="row" style="align-items:flex-start;gap:14px">
+      <div class="avw" id="repAv" data-av="arun" data-head style="position:relative;width:130px;height:150px;flex:none"></div>
+      <div class="bubble tl" id="repThought" style="position:relative;font-size:27px;flex:1"></div>
+    </div>
+    <div class="glass" style="margin-top:24px">
+      <div style="font:800 20px 'Nunito Sans';letter-spacing:.12em;color:var(--coral)" id="repStep"></div>
+      <div id="repCap" style="font:700 29px/1.3 'Nunito Sans';margin-top:6px;min-height:115px"></div>
+    </div>
+    <div class="row" style="margin-top:18px"><button class="btn teal" id="repPlay" style="white-space:nowrap;flex:none">▶ Play</button><input type="range" id="repRange" min="0" max="5" step="1" value="0"></div>
+    <div style="font-size:23px;color:var(--mute);margin-top:10px">Screenshots, recorded actions and context in one place.</div>
+  </div>
+</section>
+
+<!-- 11 FINDINGS -->
+<section class="slide alt" data-t="Live demo · 4:45–9:00">
+  <div class="eyebrow">5.5 · Findings and human validation</div>
+  <h2>AI finds. Humans decide.</h2>
+  <div class="card abs" style="left:110px;top:270px;width:900px">
+    <div class="row" style="justify-content:space-between"><h3>Checkout asks for account creation before payment</h3></div>
+    <div style="margin:10px 0 14px"><span class="chip" style="background:#FFD9D1;color:#9B2C14;border-color:#FFB6A6">Severity: High</span><span class="chip" style="background:#E5EAF6;color:#1b2540;border-color:#cbd3ea">Seen by: Arun, Karthik</span><span class="chip" id="fStatus" style="background:#FFF2C9;color:#6b5000;border-color:#ffe08a">Status: Awaiting review</span></div>
+    <div class="win" style="box-shadow:none;border:2px solid #dde3f3"><div id="evi" style="height:300px;position:relative;overflow:hidden"></div></div>
+    <div style="font-size:24px;margin-top:10px;color:#4a5578"><b>Suggested improvement:</b> let customers pay as a guest and create an account afterwards.</div>
+  </div>
+  <div class="abs" style="left:1060px;top:270px;width:750px">
+    <div class="glass st" data-st="1" style="margin-bottom:22px">
+      <div class="row"><span style="font-size:44px" id="verIcon">🔍</span><div><h3 class="teal" id="verTitle">Verifying against screenshots…</h3><div style="font-size:24px;color:var(--mute)">A second analysis checks the finding against the evidence it references.</div></div></div>
+    </div>
+    <div class="row st" data-st="2" style="align-items:flex-start;margin-bottom:18px"><div class="avw bob" data-av="reviewer" style="position:relative;width:150px;height:180px;flex:none"></div>
+      <div class="bubble tl" style="position:relative;font-size:26px;flex:1">I review the evidence, then accept or reject with a reason.</div></div>
+    <div class="st" data-st="2">
+      <div class="row"><button class="btn teal" id="bAcc">✓ Accept</button><button class="btn ghostb" id="bRej">✕ Reject</button><button class="btn" id="bJira" disabled>Export to Jira</button></div>
+      <div id="rejWrap" style="margin-top:14px;display:none"><span class="tag">Reason: </span><span class="chip rj" style="cursor:pointer">Not reproducible</span><span class="chip rj" style="cursor:pointer">Intended behaviour</span><span class="chip rj" style="cursor:pointer">Duplicate</span></div>
+      <div id="fMsg" style="margin-top:14px;font:700 27px 'Nunito Sans';color:var(--gold);min-height:40px"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 12 HEATMAP -->
+<section class="slide" data-t="Live demo · 4:45–9:00">
+  <div class="eyebrow">5.6 · Heatmap for management</div>
+  <h2>Where should my team look first?</h2>
+  <div class="avw bob" data-av="head" style="left:110px;top:430px;width:230px;height:285px"></div>
+  <div class="bubble tl" style="left:365px;top:330px;width:400px;font-size:25px">Fifty findings. I will not read every screenshot before the release meeting.</div>
+  <div class="win abs" style="left:800px;top:260px;width:560px">
+    <div class="bar"><i></i><i></i><i></i><span>Checkout · heatmap</span></div>
+    <div id="heat" style="height:600px;position:relative;background:#fff;padding:24px">
+      <div style="height:36px;background:#E5EAF6;border-radius:10px;width:50%"></div>
+      <div style="margin-top:22px;font:800 20px 'Nunito Sans';color:#7a86ad">YOUR BAG</div>
+      <div style="height:70px;background:#F0F3FB;border-radius:12px;margin:8px 0"></div><div style="height:70px;background:#F0F3FB;border-radius:12px;margin:8px 0"></div>
+      <div id="hz1" class="hz" data-i="0" style="position:absolute;left:70px;top:290px;width:420px;height:110px;border-radius:14px;background:#F0F3FB"><div style="padding:14px 18px;font:700 22px 'Nunito Sans';color:#33406b">Create an account · email · password</div></div>
+      <div id="hz2" class="hz" data-i="1" style="position:absolute;left:70px;top:420px;width:420px;height:70px;border-radius:14px;background:#F0F3FB"><div style="padding:16px 18px;font:700 22px 'Nunito Sans';color:#33406b">Address (again)</div></div>
+      <div id="hz3" class="hz" data-i="2" style="position:absolute;left:70px;top:510px;width:420px;height:60px;border-radius:14px;background:#F0F3FB"><div style="padding:12px 18px;font:700 22px 'Nunito Sans';color:#33406b">Proceed to checkout →</div></div>
+    </div>
+  </div>
+  <div class="abs" style="left:1400px;top:260px;width:410px">
+    <div class="tag" style="margin-bottom:12px">Illustrative demo data. Click a hot spot.</div>
+    <div class="card" id="heatInfo" style="min-height:420px"></div>
+  </div>
+</section>
+
+<!-- 13 COMPARE -->
+<section class="slide alt" data-t="Live demo · 4:45–9:00">
+  <div class="eyebrow">5.7 · V1 versus V2</div>
+  <h2>Did the fixes actually help?</h2>
+  <div class="row abs" style="left:110px;top:240px;gap:12px"><button class="btn" id="vb1">V1 · before</button><button class="btn ghostb" id="vb2">V2 · after fixes</button><span class="tag" id="cmpTag"></span></div>
+  <div id="cmpRows" class="abs" style="left:110px;top:340px;width:1100px"></div>
+  <div class="card abs" style="left:1280px;top:340px;width:530px;text-align:center;height:470px;display:flex;flex-direction:column;justify-content:center">
+    <div style="font:800 24px 'Nunito Sans';color:#5a6488;letter-spacing:.1em">COMPLETED THE PURCHASE</div>
+    <div id="cmpBig" style="font:600 190px/1 Fredoka;margin:10px 0"></div>
+    <div id="cmpSub" style="font:700 28px 'Nunito Sans';color:#33406b"></div>
+  </div>
+  <div class="tag abs" style="left:110px;top:900px;width:1700px;font-size:26px">A small, controlled demonstration. We would validate it through repeated testing in an enterprise pilot.</div>
+  <canvas id="conf" class="abs" width="1920" height="1080" style="left:0;top:0;pointer-events:none"></canvas>
+</section>
+
+<!-- 14 TECH -->
+<section class="slide" data-t="Technology · 9:00–10:45">
+  <div class="eyebrow">6 · Under the hood</div>
+  <h2>The AI decides. Playwright interacts.</h2>
+  <div class="abs" style="left:110px;top:260px;width:1700px;height:560px" id="arch">
+    <svg class="abs" style="left:0;top:0" width="1700" height="560" viewBox="0 0 1700 560">
+      <defs><path id="p1" d="M300 200 H460"/><path id="p2" d="M760 180 C840 180 840 90 920 90"/><path id="p3" d="M760 220 C840 220 840 410 920 410"/><path id="p4" d="M1220 410 H1380"/><path id="p5" d="M610 270 V380"/></defs>
+      <g stroke="#7f8fbe" stroke-width="3" fill="none" stroke-dasharray="3 9" stroke-linecap="round"><use href="#p1"/><use href="#p2"/><use href="#p3"/><use href="#p4"/><use href="#p5"/></g>
+      <g fill="#FFC857"><circle r="8"><animateMotion dur="2.4s" repeatCount="indefinite"><mpath href="#p1"/></animateMotion></circle><circle r="8"><animateMotion dur="2.4s" begin=".5s" repeatCount="indefinite"><mpath href="#p2"/></animateMotion></circle><circle r="8"><animateMotion dur="2.4s" begin="1s" repeatCount="indefinite"><mpath href="#p3"/></animateMotion></circle><circle r="8"><animateMotion dur="2.4s" begin="1.4s" repeatCount="indefinite"><mpath href="#p4"/></animateMotion></circle><circle r="8"><animateMotion dur="2.4s" begin="1.8s" repeatCount="indefinite"><mpath href="#p5"/></animateMotion></circle></g>
+    </svg>
+    <div class="tn st" data-st="1" data-k="fe" style="left:0;top:130px"><div class="ni">🖥️</div><h3>Frontend</h3><div>React + TypeScript</div></div>
+    <div class="tn st" data-st="2" data-k="be" style="left:460px;top:130px"><div class="ni">🧭</div><h3>Coordinator</h3><div>Python + FastAPI</div></div>
+    <div class="tn st" data-st="3" data-k="ai" style="left:920px;top:20px;border-color:var(--coral)"><div class="ni">🧠</div><h3>AI decides</h3><div>Chooses the next action</div></div>
+    <div class="tn st" data-st="3" data-k="pw" style="left:920px;top:340px;border-color:var(--teal)"><div class="ni">🖐️</div><h3>Playwright</h3><div>The hands of the system</div></div>
+    <div class="tn st" data-st="3" data-k="app" style="left:1380px;top:340px"><div class="ni">🛍️</div><h3>Your app</h3><div>Real browser</div></div>
+    <div class="tn st" data-st="4" data-k="db" style="left:460px;top:380px"><div class="ni">🗄️</div><h3>Memory</h3><div>Supabase + PostgreSQL</div></div>
+    <div class="abs st" data-st="3" style="left:1230px;top:10px;width:470px"><span class="chip">Gemini</span><span class="chip">Groq</span><span class="chip">OpenAI</span><span class="chip">Anthropic</span><span class="chip">OpenRouter</span></div>
+    <div class="abs st" data-st="5" style="left:1230px;top:200px;width:470px"><span class="chip teal">axe-core accessibility</span><span class="chip gold">GitHub Actions release check</span></div>
+    <div class="abs st" data-st="5" style="left:0;top:380px;width:420px"><span class="chip">Vercel</span><span class="chip">Docker + Render</span></div>
+  </div>
+  <div class="glass abs" id="archInfo" style="left:110px;top:850px;width:1700px;font:700 30px/1.3 'Nunito Sans';padding:20px 30px">Click a block. In simple terms: the AI decides, Playwright interacts, FastAPI coordinates, and storage remembers.</div>
+    <style>.tn{position:absolute;width:300px;height:140px;background:rgba(255,255,255,.08);border:2.5px solid rgba(255,255,255,.25);border-radius:22px;padding:14px 18px;font:600 24px 'Nunito Sans';color:#DCE4FF;cursor:pointer}.tn h3{font-size:30px;color:#fff}.tn .ni{position:absolute;right:16px;top:10px;font-size:40px}.tn:hover,.tn.sel{background:rgba(255,200,87,.18);border-color:var(--gold)}</style>
+</section>
+
+<!-- 15 TOKENS -->
+<section class="slide alt" data-t="Token efficiency · 10:45–11:30">
+  <div class="eyebrow">7 · Intelligence that is economically sustainable</div>
+  <h2>How much will this AI cost per run?</h2>
+  <div class="abs" style="left:110px;top:290px;width:640px">
+    <div style="font:800 22px 'Nunito Sans';color:var(--coral);letter-spacing:.14em;margin-bottom:12px">SWITCH ON THE TECHNIQUES</div>
+    <div id="tokOpts"></div>
+    <div class="tag" style="margin-top:16px;line-height:1.4">Illustrative model of how load grows across a journey. Not measured values. The AI Usage view shows real token use for decisions, session analysis and finding verification.</div>
+  </div>
+  <div class="glass abs" style="left:800px;top:280px;width:1010px;height:640px">
+    <div style="font:800 22px 'Nunito Sans';color:var(--mute);letter-spacing:.1em">RELATIVE TOKEN LOAD PER STEP</div>
+    <div id="tokBars" style="display:flex;align-items:flex-end;gap:16px;height:440px;margin-top:18px;border-bottom:3px solid rgba(255,255,255,.25)"></div>
+    <div style="display:flex;gap:16px;margin-top:8px;font:700 20px 'Nunito Sans';color:var(--mute)" id="tokLab"></div>
+    <div id="tokSum" style="margin-top:14px;font:700 28px 'Nunito Sans';color:var(--gold)"></div>
+  </div>
+</section>
+
+<!-- 16 ROI -->
+<section class="slide" data-t="Business value · 11:30–13:00">
+  <div class="eyebrow">8 · The investment conversation</div>
+  <h2>What do I get in return?</h2>
+  <div class="glass abs" style="left:110px;top:260px;width:820px">
+    <div class="sl"><div class="lab">Client applications <em id="v1"></em></div><input type="range" id="r1" min="1" max="20" step="1" value="5"></div>
+    <div class="sl"><div class="lab">Releases per app each month <em id="v2"></em></div><input type="range" id="r2" min="1" max="12" step="1" value="4"></div>
+    <div class="sl"><div class="lab">Hours of manual exploratory testing per release <em id="v3"></em></div><input type="range" id="r3" min="2" max="30" step="1" value="10"></div>
+    <div class="sl"><div class="lab">Hands-on effort reduced <em id="v4"></em></div><input type="range" id="r4" min="10" max="70" step="5" value="40"></div>
+    <div class="sl"><div class="lab">Engineering cost per hour <em id="v5"></em></div><input type="range" id="r5" min="500" max="3000" step="100" value="1000"></div>
+    <div class="sl" style="margin-bottom:0"><div class="lab">Monthly AI and infrastructure <em id="v6"></em></div><input type="range" id="r6" min="5000" max="50000" step="1000" value="15000"></div>
+  </div>
+  <div class="abs" style="left:980px;top:260px;width:830px">
+    <div class="row" style="gap:16px;margin-bottom:18px">
+      <div class="card" style="flex:1;text-align:center;padding:18px"><div style="font:700 22px 'Nunito Sans';color:#5a6488">Manual hours / month</div><div id="o1" style="font:600 56px Fredoka"></div></div>
+      <div class="card" style="flex:1;text-align:center;padding:18px"><div style="font:700 22px 'Nunito Sans';color:#5a6488">Hours recovered</div><div id="o2" style="font:600 56px Fredoka;color:#13957F"></div></div>
+      <div class="card" style="flex:1;text-align:center;padding:18px"><div style="font:700 22px 'Nunito Sans';color:#5a6488">Working days</div><div id="o3" style="font:600 56px Fredoka;color:#13957F"></div></div>
+    </div>
+    <div class="glass" style="text-align:center">
+      <div style="font:700 26px 'Nunito Sans';color:var(--mute)">Monthly capacity <b id="o4" class="gold"></b> minus AI and infrastructure</div>
+      <div style="font:700 26px 'Nunito Sans';color:var(--mute);margin-top:8px">Estimated annual capacity benefit</div>
+      <div id="o5" class="big" style="font-size:120px"></div>
+      <div class="tag">Before implementation and maintenance costs. Illustrative. We would validate it in a real client pilot.</div>
+    </div>
+  </div>
+  <div class="avw bob" id="roiAv" data-av="owner" data-mood="grin" style="left:1570px;top:690px;width:230px;height:280px"></div>
+  <div class="abs" style="left:110px;top:905px;width:1400px">
+    <span class="chip teal">📎 Issues arrive with evidence</span><span class="chip teal">🔁 Repeatable release checks</span><span class="chip teal">👥 Wider team can explore journeys</span>
+  </div>
+</section>
+
+<!-- 17 CLOSE -->
+<section class="slide alt" data-t="Closing">
+  <div class="blob" style="width:700px;height:700px;background:var(--coral);right:-200px;top:-260px"></div>
+  <div class="abs" style="left:110px;top:130px;width:1700px;text-align:center">
+    <div class="eyebrow in">Thank you</div>
+    <h1 class="in" style="--d:.2s;font-size:84px;line-height:1.1;margin:16px 0">The customer who left without complaining<br>can finally be <span class="teal">heard</span>.</h1>
+    <p class="in" style="--d:.5s;font-size:36px;color:var(--mute);margin:0">Before release. With evidence. With humans in charge of the decision.</p>
+  </div>
+  <div class="abs" style="left:110px;top:520px;width:1700px;height:360px">
+    <div class="avw bob in" data-av="customer" style="--d:.7s;left:60px;top:70px;width:200px;height:250px"></div>
+    <div class="avw bob in" data-av="arun" style="--d:.8s;left:300px;top:60px;width:200px;height:250px"></div>
+    <div class="avw bob in" data-av="meena" style="--d:.9s;left:540px;top:70px;width:200px;height:250px"></div>
+    <div class="avw in" data-robot style="--d:1s;left:790px;top:-10px;width:260px;height:310px;animation-name:fadeUp,float;animation-duration:.8s,4s;animation-iteration-count:1,infinite;animation-delay:1s,1.8s"></div>
+    <div class="avw bob in" data-av="karthik" style="--d:1.1s;left:1100px;top:70px;width:200px;height:250px"></div>
+    <div class="avw bob in" data-av="owner" style="--d:1.2s;left:1340px;top:60px;width:200px;height:250px"></div>
+    <div class="avw bob in" data-av="akil" style="--d:1.3s;left:1560px;top:70px;width:200px;height:250px"></div>
+  </div>
+  <div class="in" style="--d:1.5s;position:absolute;left:110px;top:910px;width:1700px;text-align:center;font:600 38px Fredoka;color:var(--gold)">Let’s run an enterprise pilot together. · Team GenZ Techies</div>
+</section>
+
+<div id="tag"></div>
+</div>
+
+<div id="notes"></div>
+<div id="ctl"><button id="prev" aria-label="Previous">‹</button><div id="dots"></div><button id="next" aria-label="Next">›</button><span id="hint"></span><span id="clock">0:00</span><button id="nBtn" title="Speaker notes (N)">Notes</button><button id="fBtn" title="Fullscreen (F)">⛶</button></div>
+
+<script>
+/* ---------- avatars ---------- */
+const MOUTH={smile:'<path d="M80 130 Q100 148 120 130" stroke="#5a2a1e" stroke-width="5" fill="none" stroke-linecap="round"/>',grin:'<path d="M76 126 Q100 160 124 126Z" fill="#7a2a22"/><path d="M82 128 Q100 138 118 128 L118 130 Q100 140 82 130Z" fill="#fff"/>',worry:'<path d="M82 140 Q100 126 118 140" stroke="#5a2a1e" stroke-width="5" fill="none" stroke-linecap="round"/>',neutral:'<path d="M84 134 H116" stroke="#5a2a1e" stroke-width="5" stroke-linecap="round"/>',wow:'<ellipse cx="100" cy="136" rx="10" ry="13" fill="#7a2a22"/>'};
+function person(o,head){
+  o=Object.assign({skin:'#E8B48C',hair:'#1c1c28',style:'short',shirt:'#3B5BDB',mood:'smile',suit:false,tie:null,glasses:false,lanyard:false},o);
+  const h=o.hair,s=o.skin;
+  let v='';
+  if(o.style==='long')v+=`<path d="M46 104 C32 170 42 204 64 210 L136 210 C158 204 168 170 154 104Z" fill="${h}"/>`;
+  if(o.style==='bun')v+=`<circle cx="100" cy="30" r="20" fill="${h}"/>`;
+  if(o.style==='curly')v+=`<g fill="${h}"><circle cx="54" cy="90" r="22"/><circle cx="146" cy="90" r="22"/><circle cx="62" cy="56" r="24"/><circle cx="138" cy="56" r="24"/><circle cx="100" cy="40" r="28"/></g>`;
+  v+=`<path d="M16 240 C16 192 52 170 100 170 C148 170 184 192 184 240Z" fill="${o.shirt}"/>`;
+  if(o.suit)v+=`<path d="M80 170 L100 218 L120 170Z" fill="#fff"/><path d="M80 170 L100 218 L84 176Z" fill="${o.shirt}" opacity=".0"/>`;
+  v+=`<rect x="84" y="146" width="32" height="34" rx="10" fill="${s}"/><rect x="84" y="146" width="32" height="34" rx="10" fill="#000" opacity=".13"/>`;
+  if(o.suit)v+=`<path d="M84 170 L100 194 L116 170 L106 164 L94 164Z" fill="${s}"/>`;
+  if(o.tie)v+=`<path d="M92 176 L100 188 L108 176Z" fill="${o.tie}"/><path d="M100 188 L92 202 L100 236 L108 202Z" fill="${o.tie}"/>`;
+  if(o.lanyard)v+=`<path d="M86 172 L100 218 L114 172" stroke="#FF6F4F" stroke-width="5" fill="none"/><rect x="88" y="216" width="24" height="18" rx="4" fill="#fff"/>`;
+  v+=`<circle cx="54" cy="108" r="9" fill="${s}"/><circle cx="146" cy="108" r="9" fill="${s}"/><ellipse cx="100" cy="102" rx="47" ry="54" fill="${s}"/><circle cx="70" cy="122" r="9" fill="#ff7a7a" opacity=".22"/><circle cx="130" cy="122" r="9" fill="#ff7a7a" opacity=".22"/>`;
+  if(o.style==='short'||o.style==='long'||o.style==='bun')v+=`<path d="M52 100 C44 46 84 34 104 36 C136 38 158 54 148 100 C142 78 126 62 100 62 C76 62 58 78 52 100Z" fill="${h}"/>`;
+  if(o.style==='side')v+=`<path d="M52 102 C42 46 84 30 110 36 C142 42 158 62 148 102 C144 82 132 66 112 62 C84 58 62 74 52 102Z" fill="${h}"/><path d="M112 62 C100 52 84 50 70 58" stroke="${s}" stroke-width="3" fill="none" opacity=".4"/>`;
+  if(o.style==='curly')v+=`<path d="M56 94 C60 64 140 64 144 94 C130 78 70 78 56 94Z" fill="${h}"/>`;
+  const wor=o.mood==='worry';
+  v+=`<g class="eyes"><ellipse cx="78" cy="104" rx="6.5" ry="8" fill="#1b1b2f"/><ellipse cx="122" cy="104" rx="6.5" ry="8" fill="#1b1b2f"/><circle cx="80" cy="101" r="2.2" fill="#fff"/><circle cx="124" cy="101" r="2.2" fill="#fff"/></g>`;
+  v+=wor?`<path d="M62 86 L92 92 M138 86 L108 92" stroke="${h}" stroke-width="5" stroke-linecap="round"/>`:`<path d="M64 88 Q78 80 92 88 M108 88 Q122 80 136 88" stroke="${h}" stroke-width="5" fill="none" stroke-linecap="round"/>`;
+  v+=MOUTH[o.mood]||MOUTH.smile;
+  if(o.glasses)v+=`<g fill="rgba(255,255,255,.18)" stroke="#232634" stroke-width="4"><circle cx="78" cy="104" r="17"/><circle cx="122" cy="104" r="17"/><path d="M95 104H105" fill="none"/></g>`;
+  const vb=head?'24 14 152 170':'0 0 200 240';
+  return `<svg class="av" viewBox="${vb}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Avatar">${v}</svg>`;
+}
+const AV={
+ akil:{skin:'#C98B63',hair:'#14141d',style:'short',shirt:'#22C3B0',lanyard:true},
+ owner:{skin:'#E8B48C',hair:'#2a2a35',style:'side',shirt:'#2B3A67',suit:true,tie:'#FF6F4F'},
+ po:{skin:'#C98B63',hair:'#2b1b17',style:'long',shirt:'#7C6CF0',glasses:true},
+ head:{skin:'#D9A57E',hair:'#aab0c4',style:'side',shirt:'#3A3F5C',suit:true,tie:'#FFC857'},
+ customer:{skin:'#F2C9A5',hair:'#6b3f2a',style:'long',shirt:'#FF9F6B'},
+ arun:{skin:'#C98B63',hair:'#14141d',style:'short',shirt:'#4C8DF6',mood:'worry'},
+ meena:{skin:'#8D5A3B',hair:'#14141d',style:'bun',shirt:'#E86AA6',glasses:true},
+ karthik:{skin:'#E8B48C',hair:'#222',style:'side',shirt:'#1f2b4f',suit:true,tie:'#22C3B0',mood:'neutral'},
+ tester:{skin:'#F2C9A5',hair:'#8a4b2a',style:'short',shirt:'#5B6B94',glasses:true,lanyard:true},
+ reviewer:{skin:'#8D5A3B',hair:'#14141d',style:'curly',shirt:'#22C3B0',glasses:true},
+ senior:{skin:'#E8B48C',hair:'#c9cde0',style:'short',shirt:'#9AA6C9',glasses:true}
+};
+function robot(){return `<svg class="av" viewBox="0 0 240 280" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="PersonaPilot robot avatar">
+<line x1="120" y1="18" x2="120" y2="52" stroke="#AEB9D8" stroke-width="6"/><circle cx="120" cy="14" r="11" fill="#FF6F4F"><animate attributeName="r" values="9;13;9" dur="1.6s" repeatCount="indefinite"/></circle>
+<rect x="72" y="208" width="96" height="66" rx="24" fill="#22C3B0"/><rect x="96" y="226" width="48" height="26" rx="8" fill="#0F1A36"/><text x="120" y="246" font-family="Fredoka,sans-serif" font-size="20" font-weight="700" fill="#FFC857" text-anchor="middle">PP</text>
+<path d="M84 204 H156 L168 220 H72Z" fill="#FF6F4F"/>
+<rect x="30" y="100" width="20" height="50" rx="10" fill="#FF6F4F"/><rect x="190" y="100" width="20" height="50" rx="10" fill="#FF6F4F"/>
+<rect x="44" y="64" width="152" height="146" rx="46" fill="#DCE6FF"/>
+<path d="M40 100 C34 30 206 30 200 100 C170 84 70 84 40 100Z" fill="#8B5A33"/><path d="M40 100 C46 112 52 120 56 126 L62 98Z" fill="#6f4526"/><path d="M200 100 C194 112 188 120 184 126 L178 98Z" fill="#6f4526"/>
+<rect x="56" y="90" width="128" height="14" rx="7" fill="#5e3a1f"/>
+<g stroke="#FFC857" stroke-width="7" fill="rgba(34,195,176,.45)"><circle cx="92" cy="70" r="19"/><circle cx="148" cy="70" r="19"/></g><path d="M111 70 H129" stroke="#FFC857" stroke-width="7"/>
+<path d="M104 40 L120 30 L136 40 L120 50Z" fill="#FFC857"/>
+<rect x="62" y="112" width="116" height="78" rx="28" fill="#0F1A36"/>
+<g class="eyes"><ellipse cx="94" cy="142" rx="11" ry="14" fill="#22C3B0"/><ellipse cx="146" cy="142" rx="11" ry="14" fill="#22C3B0"/></g>
+<path d="M104 170 Q120 184 136 170" stroke="#22C3B0" stroke-width="6" fill="none" stroke-linecap="round"/></svg>`}
+function mount(el){
+  if(el.hasAttribute('data-robot')){el.innerHTML=robot();return}
+  const n=el.dataset.av,o=Object.assign({},AV[n]);if(el.dataset.mood)o.mood=el.dataset.mood;
+  el.innerHTML=person(o,el.hasAttribute('data-head'));
+}
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+$$('[data-av],[data-robot]').forEach(mount);
+const mood=(el,m)=>{el.dataset.mood=m;mount(el)};
+const inr=n=>{const t=x=>x.toFixed(2).replace(/\.?0+$/,'');if(n>=1e7)return'₹'+t(n/1e7)+' crore';if(n>=1e5)return'₹'+t(n/1e5)+' lakh';return'₹'+Math.round(n).toLocaleString('en-IN')};
+const num=n=>Math.round(n).toLocaleString('en-IN');
+
+/* ---------- navigation ---------- */
+const stage=$('#stage'),slides=$$('.slide'),dots=$('#dots'),notesEl=$('#notes');
+const NOTES=[
+"<b>0:00–1:30 · Opening.</b> Good morning, I’m Akilraj, Team GenZ Techies. Ask: who has abandoned an online cart? Smile, pause. Then: who ever told the company why? Pause three seconds. “The customer who leaves without complaining. That was the starting point of PersonaPilot.”",
+"<b>Step through the shopper’s journey.</b> Search, compare, cart, then the checkout wall: account creation, address again, multiple pages. “Okay, let me check another application.” Last click: the silence. Land the hook: the company may never understand why.",
+"<b>1:30–3:00 · Business view.</b> Switch seats: you run the organisation. Developers, designers, analysts, testers, campaigns, offers. “We’ve already paid to bring the customer here. Now we lose them because of the application itself.”",
+"<b>Calculator.</b> Defaults are the script’s numbers: 10,000 attempts, 1% abandoned, ₹2,000 order value = ₹2 lakh a day exposed. Say clearly: hypothetical, we need real data to know what is recoverable.",
+"<b>3:00–4:00 · Why testing alone is not enough.</b> The button click passes. But: first-timer takes thirty seconds, elderly can’t read it, keyboard user can’t reach it, impatient customer gives up. “Functionality works, experience can still be difficult.” Then: what if QA had virtual customers?",
+"<b>4:00–4:45 · Introducing PersonaPilot.</b> Give us an app, a goal, a customer type. PersonaPilot executes, observes, identifies difficulties, produces findings. “The easiest way to understand it is to experience it.”",
+"<b>Demo 5.1–5.2.</b> You are a product owner with a checkout release tomorrow. Projects per team (banking, retail, insurance, healthcare). Click Retail, then show the objective typing itself. No click-by-click script needed.",
+"<b>Demo 5.3 · Digital twins.</b> Arun (first-timer), Meena (large text, keyboard), Karthik (five minutes, wants speed). “Same website, will they follow the same path?” Show custom twins and that they retain approved observations between releases.",
+"<b>Demo 5.3 · Execution.</b> Press Run on V1. Watch each customer stall at a different point. Mention the real run uses an actual browser; you pre-ran one so you can examine results.",
+"<b>Demo 5.4 · Replay.</b> Drag the slider. Switch between Arun, Meena and Karthik. “Remember the customer who closed the app in silence? This is where we investigate what that silence looked like.”",
+"<b>Demo 5.5 · Findings.</b> “Can we trust everything the AI tells us? We shouldn’t.” Verification against screenshots where budget allows; a human accepts or rejects with a reason; accepted findings export to Jira. Click Accept, then Export.",
+"<b>Demo 5.6 · Heatmap.</b> The business head won’t read fifty screenshots. Hot areas show where participants stopped. Click a hot spot to jump to its evidence. These numbers are illustrative.",
+"<b>Demo 5.7 · V1 vs V2 (the strongest moment).</b> Toggle V1: all three blocked. Toggle V2: all three completed. Pause. Then the caveat: small, controlled, to be validated in a pilot. “Yesterday they couldn’t buy. Today they can.”",
+"<b>9:00–10:45 · Technology.</b> Click through: React + TypeScript frontend, FastAPI coordinates, Playwright is the hands, the AI decides (Gemini, Groq, OpenAI, Anthropic, OpenRouter), Supabase and PostgreSQL remember. axe-core for accessibility. Vercel, Docker + Render, GitHub Actions release check.",
+"<b>10:45–11:30 · Token efficiency.</b> Sending full history and full screenshots every time gets expensive. Toggle the four techniques: summarise old steps, resize screenshots, reuse screen observations, token budgets. Show the AI Usage view. “Intelligence should be economically sustainable.”",
+"<b>11:30–13:00 · Business value.</b> Defaults reproduce your example: 5 apps x 4 releases x 10 hours = 200 hours; 40% = 80 hours (about ten working days); ₹80,000 capacity; minus ₹15,000 = ₹7.8 lakh a year. Illustrative, validate in a pilot.",
+"<b>Closing.</b> The customer who left without complaining can finally be heard, before release, with evidence, with humans deciding. Invite an enterprise pilot. Thank the panel."
+];
+let cur=-1,stepOf=[],maxOf=[];
+slides.forEach((s,i)=>{const m=Math.max(0,...$$('[data-st]',s).map(e=>+e.dataset.st));maxOf[i]=m;stepOf[i]=0;const d=document.createElement('i');d.onclick=()=>go(i);dots.appendChild(d)});
+function applyStep(i){
+  const s=slides[i],n=stepOf[i];
+  $$('[data-st]',s).forEach(e=>{e.classList.toggle('on',+e.dataset.st<=n);if(e.dataset.hs)e.classList.toggle('gone',n>=+e.dataset.hs)});
+  $('#hint').textContent=maxOf[i]?(n<maxOf[i]?`click ${n}/${maxOf[i]} · ␣ next`:'all shown'):'';
+  H[i]&&H[i].step&&H[i].step(s,n);
+}
+function go(i,end){
+  i=Math.max(0,Math.min(slides.length-1,i));if(i===cur)return;
+  cur=i;slides.forEach((s,k)=>s.classList.toggle('active',k===i));
+  stepOf[i]=end?maxOf[i]:0;
+  H[i]&&H[i].enter&&H[i].enter(slides[i]);
+  applyStep(i);
+  $$('#dots i').forEach((d,k)=>d.classList.toggle('on',k===i));
+  $('#bar').style.width=((i+1)/slides.length*100)+'%';
+  $('#tag').textContent=`${i+1}/${slides.length} · ${slides[i].dataset.t||''}`;
+  notesEl.innerHTML=NOTES[i]||'';
+  try{history.replaceState(null,'','#s'+(i+1))}catch(e){}
+}
+function next(){if(stepOf[cur]<maxOf[cur]){stepOf[cur]++;applyStep(cur)}else go(cur+1)}
+function prev(){if(stepOf[cur]>0){stepOf[cur]--;applyStep(cur)}else go(cur-1,true)}
+$('#next').onclick=next;$('#prev').onclick=prev;
+$('#nBtn').onclick=()=>notesEl.classList.toggle('show');
+$('#fBtn').onclick=()=>{try{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}catch(e){}};
+addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT'&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
+  if(['ArrowRight','ArrowDown',' ','PageDown','Enter'].includes(e.key)){if(e.target.tagName==='BUTTON'&&(e.key===' '||e.key==='Enter'))return;e.preventDefault();next()}
+  else if(['ArrowLeft','ArrowUp','PageUp','Backspace'].includes(e.key)){e.preventDefault();prev()}
+  else if(e.key==='n'||e.key==='N')notesEl.classList.toggle('show');
+  else if(e.key==='f'||e.key==='F')$('#fBtn').click();
+  else if(e.key==='Home')go(0);else if(e.key==='End')go(slides.length-1);
+  else if(e.key==='r'||e.key==='R')t0=Date.now();
+});
+let tx=null;addEventListener('touchstart',e=>{tx=e.touches[0].clientX},{passive:true});
+addEventListener('touchend',e=>{if(tx===null)return;const d=e.changedTouches[0].clientX-tx;if(Math.abs(d)>60)d<0?next():prev();tx=null});
+$$('input[type=range]').forEach(r=>{r.addEventListener('change',()=>r.blur())});
+function fit(){stage.style.setProperty('--s',Math.min(innerWidth/1920,innerHeight/1080))}
+addEventListener('resize',fit);fit();
+let t0=Date.now();setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);$('#clock').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')},500);
+let hideT;const ctl=$('#ctl');addEventListener('mousemove',()=>{ctl.classList.remove('hide');clearTimeout(hideT);hideT=setTimeout(()=>ctl.classList.add('hide'),3500)});
+
+/* ---------- slide logic ---------- */
+const H={};
+// 1: shopper walks along
+H[1]={step(s,n){const el=$('#shopper'),x=[150,800,1140,1480,1480][n];el.style.left=x+'px';mood(el,n>=3?'worry':n>=2?'neutral':'smile');el.classList.toggle('ghost',n>=4)}};
+// 3: calculator
+function calc(){const a=+$('#rAtt').value,p=+$('#rPct').value,v=+$('#rAov').value,pur=a*p/100,val=pur*v;
+ $('#vAtt').textContent=num(a);$('#vPct').textContent=p+'%';$('#vAov').textContent='₹'+num(v);
+ $('#oPur').textContent=num(pur);$('#oVal').textContent=inr(val);
+ const av=$('#calcAv'),m=val>=300000?'wow':val>=100000?'worry':'smile';if(av.dataset.mood!==m)mood(av,m)}
+['rAtt','rPct','rAov'].forEach(i=>$('#'+i).addEventListener('input',calc));calc();
+// 6: dashboard
+const PROJ=[['🏦','Banking','Mobile banking'],['🛒','Retail','E-commerce app'],['🛡️','Insurance','Claims portal'],['🩺','Healthcare','Patient booking']];
+let selProj=1;
+function drawProj(){$('#projGrid').innerHTML=PROJ.map((p,i)=>`<div data-p="${i}" style="cursor:pointer;border-radius:18px;padding:16px;border:3px solid ${i===selProj?'#22C3B0':'#E1E6F4'};background:${i===selProj?'#F2FBF9':'#F8F9FD'};transition:.25s"><div style="font-size:40px">${p[0]}</div><div style="font:800 26px Fredoka">${p[1]}</div><div style="font:600 20px 'Nunito Sans';color:#5a6488">${p[2]}</div></div>`).join('');
+ $$('#projGrid [data-p]').forEach(e=>e.onclick=()=>{selProj=+e.dataset.p;drawProj();typeGoal()})}
+drawProj();
+let typeT;const GOAL='Visit the website, find a product, add it to the shopping bag and complete the purchase.';
+function typeGoal(){clearInterval(typeT);const b=$('#goalBox');let i=0;b.textContent='';typeT=setInterval(()=>{b.textContent=GOAL.slice(0,++i);if(i>=GOAL.length)clearInterval(typeT)},28)}
+H[6]={enter(){selProj=1;drawProj()},step(s,n){if(n>=1)typeGoal();else{clearInterval(typeT);$('#goalBox').textContent=''}}};
+// 7: twins
+const TW=[
+ {k:'arun',n:'Arun',r:'First-time visitor',c:'#4C8DF6',m:[['Experience',1],['Patience',3],['Needs clear guidance',5]],q:'“Where is everything? I read every instruction.”'},
+ {k:'meena',n:'Meena',r:'Reads small text with difficulty',c:'#E86AA6',m:[['Experience',3],['Patience',3],['Accessibility needs',5]],q:'“Enlarged content, and I navigate by keyboard.”'},
+ {k:'karthik',n:'Karthik',r:'Extremely busy, knows what he wants',c:'#22C3B0',m:[['Experience',5],['Patience',1],['Speed expected',5]],q:'“Another meeting in five minutes. Be quick.”'}];
+let selTw=0;
+function drawTw(){const box=$('#twins');box.innerHTML=TW.map((t,i)=>`<div data-t="${i}" class="card" style="flex:1;cursor:pointer;position:relative;padding-top:20px;border:5px solid ${i===selTw?t.c:'transparent'};transform:${i===selTw?'translateY(-10px)':'none'};transition:.3s;min-height:420px"><div style="display:flex;gap:16px;align-items:center;margin-bottom:8px"><div data-av="${t.k}" data-head class="avw" style="position:relative;width:120px;height:138px;flex:none"></div><div><div style="font:700 40px Fredoka">${t.n}</div><div style="font:700 23px 'Nunito Sans';color:#5a6488">${t.r}</div></div></div>${t.m.map(m=>`<div style="margin-top:14px;font:700 22px 'Nunito Sans'">${m[0]}<div style="height:14px;background:#E5EAF6;border-radius:9px;margin-top:5px"><div style="height:100%;width:${m[1]*20}%;background:${t.c};border-radius:9px;transition:width .8s"></div></div></div>`).join('')}<div style="margin-top:16px;font:italic 700 24px 'Nunito Sans';color:#33406b">${t.q}</div></div>`).join('');
+ $$('#twins .avw').forEach(mount);
+ $$('#twins [data-t]').forEach(e=>e.onclick=()=>{selTw=+e.dataset.t;drawTw()})}
+drawTw();
+// 8: race
+const LANES=[
+ {k:'arun',n:'Arun',stop:3,hop:900,why:'Cannot tell what to do next'},
+ {k:'meena',n:'Meena',stop:3,hop:1300,why:'Button not reachable by keyboard'},
+ {k:'karthik',n:'Karthik',stop:2,hop:450,why:'Forced account creation. Leaves.'}];
+function drawLanes(){$('#lanes').innerHTML=LANES.map((l,i)=>`<div style="display:flex;align-items:center;height:170px"><div style="width:330px;display:flex;align-items:center;gap:14px"><div style="font:700 40px Fredoka;padding-left:20px">${l.n}</div></div><div style="flex:1;position:relative;height:12px;background:rgba(255,255,255,.15);border-radius:6px"><div id="lf${i}" style="position:absolute;left:0;top:0;height:100%;width:0;background:var(--teal);border-radius:6px;transition:width .6s"></div>${[0,25,50,75,100].map(p=>`<i style="position:absolute;left:${p}%;top:-8px;width:28px;height:28px;margin-left:-14px;border-radius:50%;background:var(--ink3);border:4px solid var(--mute)"></i>`).join('')}<div id="lm${i}" style="position:absolute;left:0;top:-46px;width:100px;height:112px;margin-left:-50px;transition:left .6s ease-in-out"><div class="avw" data-av="${l.k}" data-head style="position:relative;width:100px;height:112px"></div></div><div id="lb${i}" class="bubble bl" style="display:none;font-size:23px;width:420px;bottom:60px;left:0;white-space:normal;z-index:3"></div></div></div>`).join('');
+ $$('#lanes .avw').forEach(mount)}
+drawLanes();
+let raceT=[];
+function runRace(){raceT.forEach(clearTimeout);raceT=[];drawLanes();$('#runRace').disabled=true;$('#raceMsg').textContent='Running…';let done=0;
+ LANES.forEach((l,i)=>{let p=0;const step=()=>{p++;const pos=p*25;$('#lm'+i).style.left=pos+'%';$('#lf'+i).style.width=pos+'%';
+   if(p>=l.stop){raceT.push(setTimeout(()=>{const lm=$('#lm'+i);mood($('.avw',lm),'worry');const b=$('#lb'+i);b.textContent='⛔ '+l.why;b.style.display='block';b.style.left=Math.min(pos,60)+'%';$('#lf'+i).style.background='var(--coral)';if(++done===3){$('#raceMsg').textContent='All three blocked in V1. Open the replay to see why.';$('#runRace').disabled=false;$('#runRace').textContent='↻ Run again'}},l.hop*.6))}
+   else raceT.push(setTimeout(step,l.hop))};raceT.push(setTimeout(step,500+i*150))})}
+$('#runRace').onclick=runRace;
+H[8]={enter(){raceT.forEach(clearTimeout);drawLanes();$('#runRace').disabled=false;$('#runRace').textContent='▶ Run on V1';$('#raceMsg').textContent='Illustrative walkthrough of our demo shop, version 1.'}};
+// 9: replay
+const shell=(inner,extra='')=>`<div style="padding:22px 30px;height:100%;${extra}"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px"><b style="font:700 28px Fredoka;color:#E0502F">DemoShop</b><span style="font:600 20px 'Nunito Sans';color:#7a86ad">Bag (1)</span></div>${inner}</div>`;
+const tile=(c,t,hl)=>`<div style="flex:1;border-radius:14px;background:${c};height:200px;display:flex;align-items:flex-end;padding:12px;font:700 22px 'Nunito Sans';color:#1b2540;${hl?'outline:4px solid #22C3B0':''}">${t}</div>`;
+const SCR=[
+ ()=>shell(`<div style="height:110px;border-radius:16px;background:linear-gradient(90deg,#FFD9C9,#FFE9A8);padding:22px;font:700 34px Fredoka">Festive sale · up to 40% off</div><div style="display:flex;gap:14px;margin-top:16px">${tile('#E5EAF6','Shoes')}${tile('#E5F6EC','Watches')}${tile('#F6E5F0','Bags')}</div>`),
+ ()=>shell(`<div style="border:3px solid #dfe5f5;border-radius:14px;padding:12px 18px;font:600 24px 'Nunito Sans'">🔎 running shoes</div><div style="display:flex;gap:14px;margin-top:16px">${tile('#E5EAF6','Runner Pro',1)}${tile('#E5F6EC','Trail Lite')}${tile('#F6E5F0','City Walk')}</div>`),
+ ()=>shell(`<div style="display:flex;gap:24px"><div style="width:340px;height:300px;border-radius:16px;background:#E5EAF6"></div><div><div style="font:700 38px Fredoka">Runner Pro</div><div style="font:700 28px 'Nunito Sans';margin:8px 0 18px">₹2,000</div><div style="display:inline-block;background:#E0502F;color:#fff;font:800 26px 'Nunito Sans';padding:14px 28px;border-radius:14px;outline:4px solid #22C3B0">Add to bag</div></div></div>`),
+ ()=>shell(`<div style="font:700 32px Fredoka">Your bag</div><div style="height:80px;border-radius:14px;background:#F0F3FB;margin:12px 0;padding:22px;font:700 24px 'Nunito Sans'">Runner Pro · ₹2,000</div><div style="font:600 17px 'Nunito Sans';color:#a3acc9;text-align:right;margin-top:70px;outline:4px solid #FF6F4F;display:inline-block;float:right;padding:4px 10px;border-radius:8px">proceed to checkout →</div>`),
+ ()=>shell(`<div style="font:700 32px Fredoka">Create an account to continue <span style="font:700 20px 'Nunito Sans';color:#7a86ad">· Step 1 of 4</span></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px">${['Email','Password','Confirm password','Full address (again)'].map(x=>`<div style="border:3px solid #dfe5f5;border-radius:12px;padding:14px;font:600 21px 'Nunito Sans';color:#7a86ad">${x}</div>`).join('')}</div><div style="margin-top:18px;display:inline-block;background:#cfd6ea;color:#fff;padding:12px 26px;border-radius:12px;font:800 22px 'Nunito Sans'">Continue</div>`,'outline:4px solid #FF6F4F;outline-offset:-10px'),
+ ()=>`<div style="height:100%;background:#1b2540;display:flex;align-items:center;justify-content:center;flex-direction:column;color:#fff"><div style="font-size:90px">🚪</div><div style="font:700 38px Fredoka;margin-top:10px">Tab closed</div><div style="font:600 24px 'Nunito Sans';color:#AEB9D8">The participant left without buying.</div></div>`];
+const CUR=[[560,190],[330,110],[420,300],[860,300],[760,190],[540,300]];
+const CAP=['Lands on the home page.','Searches for running shoes and compares options.','Opens the product and adds it to the bag.','Looks for the way to checkout. The link is tiny and pale.','Hits a forced account-creation form and a second address entry.','Gives up and closes the tab.'];
+const THK={arun:['“Let me read what is here.”','“Okay, shoes. Let me search.”','“Good price. Add to bag.”','“Where is the checkout button?”','“Why another form? What do I do next?”','“I will try another app.”'],
+ meena:['“I zoom in to read the banner.”','“Tab… tab… that search box is far.”','“Add to bag, reachable. Good.”','“The checkout link is too small to read, and my keyboard skips it.”','“Fields are tiny. I cannot tell the focus.”','“I cannot finish this. Closing.”'],
+ karthik:['“Skip the banner.”','“Search. Go.”','“Add. Done.”','“Checkout. Where?”','“Create an account? I have five minutes. No.”','“Competitor, then.”']};
+let repP='arun',repI=0,repTm;
+function drawRep(){const i=repI;$('#repScreen').innerHTML=SCR[i]()+`<svg style="position:absolute;left:${CUR[i][0]}px;top:${CUR[i][1]}px;transition:all .6s;display:${i===5?'none':'block'}" width="38" height="38" viewBox="0 0 24 24"><path d="M5 2 L5 20 L10 15 L14 22 L17 20.5 L13 14 L20 14Z" fill="#14141d" stroke="#fff" stroke-width="1.5"/></svg>`;
+ $('#repCap').textContent=CAP[i];$('#repStep').textContent=`STEP ${i+1} OF 6`;$('#repThought').textContent=THK[repP][i];$('#repRange').value=i;
+ $('#repUrl').textContent='demoshop.app/'+['','search','product','bag','checkout','closed'][i];
+ const a=$('#repAv');mood(a,i>=3?'worry':'smile')}
+function drawTabs(){$('#repTabs').innerHTML=['arun','meena','karthik'].map(k=>`<button class="btn ${k===repP?'':'ghostb'}" data-k="${k}" style="margin-right:10px;padding:8px 20px;font-size:23px">${k[0].toUpperCase()+k.slice(1)}</button>`).join('');
+ $$('#repTabs button').forEach(b=>b.onclick=()=>{repP=b.dataset.k;const a=$('#repAv');a.dataset.av=repP;drawTabs();drawRep()})}
+$('#repRange').oninput=e=>{repI=+e.target.value;drawRep()};
+$('#repPlay').onclick=()=>{clearInterval(repTm);if($('#repPlay').dataset.on){$('#repPlay').dataset.on='';$('#repPlay').textContent='▶ Play';return}
+ $('#repPlay').dataset.on=1;$('#repPlay').textContent='❚❚ Pause';if(repI>=5)repI=0;drawRep();repTm=setInterval(()=>{if(repI>=5){clearInterval(repTm);$('#repPlay').dataset.on='';$('#repPlay').textContent='▶ Play';return}repI++;drawRep()},1500)};
+H[9]={enter(){clearInterval(repTm);$('#repPlay').dataset.on='';$('#repPlay').textContent='▶ Play';repI=0;repP='arun';$('#repAv').dataset.av='arun';drawTabs();drawRep()}};
+// 10: findings
+let fState=0;
+function resetFind(){fState=0;$('#fStatus').textContent='Status: Awaiting review';$('#fStatus').style.background='#FFF2C9';$('#fMsg').textContent='';$('#bJira').disabled=true;$('#rejWrap').style.display='none';$('#bAcc').disabled=false;$('#bRej').disabled=false;$('#verIcon').textContent='🔍';$('#verTitle').textContent='Verifying against screenshots…'}
+$('#evi').innerHTML=`<div style="transform:scale(.62);transform-origin:top left;width:1000px;height:480px">${SCR[4]()}</div>`;
+$('#bAcc').onclick=()=>{fState=1;$('#fStatus').textContent='Status: Accepted';$('#fStatus').style.background='#CFF3E3';$('#fMsg').textContent='Accepted by a reviewer. Ready to export.';$('#bJira').disabled=false;$('#rejWrap').style.display='none'};
+$('#bRej').onclick=()=>{$('#rejWrap').style.display='block';$('#fMsg').textContent='Choose a reason.';$('#bJira').disabled=true};
+$$('.rj').forEach(c=>c.onclick=()=>{$('#fStatus').textContent='Status: Rejected · '+c.textContent;$('#fStatus').style.background='#FFD9D1';$('#fMsg').textContent='Rejected with a reason. Nothing is sent.';$('#rejWrap').style.display='none'});
+$('#bJira').onclick=()=>{$('#fMsg').textContent='✓ Sent to Jira with screenshots and context.';$('#bJira').disabled=true};
+H[10]={enter:resetFind,step(s,n){if(n>=1){setTimeout(()=>{if(cur===10){$('#verIcon').textContent='✅';$('#verTitle').textContent='Matches the screenshot evidence'}},1400)}}};
+// 11: heatmap
+const HZ=[{n:'Create-account wall',who:['arun','karthik','meena'],c:'255,80,50',note:'Most participants stopped here. Start the investigation here.'},{n:'Second address entry',who:['arun','meena'],c:'255,160,40',note:'Repeated data entry slowed participants down.'},{n:'Tiny checkout link',who:['arun','meena'],c:'255,200,60',note:'Hard to find and hard to reach by keyboard.'}];
+function heatInfo(i){const z=HZ[i];$$('.hz').forEach((e,k)=>{e.style.boxShadow=k===i?'0 0 0 5px #0F1A36':'none'});
+ $('#heatInfo').innerHTML=`<div style="font:800 20px 'Nunito Sans';color:#5a6488;letter-spacing:.1em">HOT SPOT ${i+1}</div><h3 style="margin:4px 0 10px">${z.n}</h3><div style="display:flex;gap:6px;height:88px">${z.who.map(k=>`<div class="avw" data-av="${k}" data-head style="position:relative;width:76px;height:88px"></div>`).join('')}</div><div style="font:700 26px/1.3 'Nunito Sans';margin-top:12px">${z.who.length} of 3 participants stopped here.</div><div style="font:600 24px/1.3 'Nunito Sans';color:#33406b;margin-top:8px">${z.note}</div>`;$$('#heatInfo .avw').forEach(mount)}
+HZ.forEach((z,i)=>{const e=$('#hz'+(i+1));const a=.25+.2*z.who.length;e.style.background=`radial-gradient(ellipse at center,rgba(${z.c},${a+.3}),rgba(${z.c},${a-.1}) 70%)`;e.style.animation='pulse 2.6s infinite';e.style.cursor='pointer';e.onclick=()=>heatInfo(i)});
+H[11]={enter(){heatInfo(0)}};
+// 12: compare
+let ver=1,confT;
+const OUT={1:{arun:'Blocked · no clear next step',meena:'Blocked · checkout unreachable by keyboard',karthik:'Blocked · forced account creation'},2:{arun:'Completed the purchase',meena:'Completed the purchase',karthik:'Completed the purchase'}};
+function drawCmp(){const ok=ver===2;$('#vb1').className='btn'+(ok?' ghostb':'');$('#vb2').className='btn'+(ok?'':' ghostb');
+ $('#cmpTag').textContent=ok?'V2 · improvements introduced':'V1 · deliberately introduced usability problems';
+ $('#cmpRows').innerHTML=['arun','meena','karthik'].map(k=>`<div class="glass" style="display:flex;align-items:center;gap:24px;margin-bottom:18px;padding:14px 26px;border-color:${ok?'var(--ok)':'var(--bad)'}"><div class="avw" data-av="${k}" data-head data-mood="${ok?'grin':'worry'}" style="position:relative;width:110px;height:126px;flex:none"></div><div style="flex:1"><div style="font:700 36px Fredoka">${k[0].toUpperCase()+k.slice(1)}</div><div style="font:700 28px 'Nunito Sans';color:${ok?'var(--ok)':'var(--bad)'}">${ok?'✓':'✕'} ${OUT[ver][k]}</div></div></div>`).join('');
+ $$('#cmpRows .avw').forEach(mount);
+ const big=$('#cmpBig');big.textContent=ok?'3/3':'0/3';big.style.color=ok?'#13957F':'#E0502F';$('#cmpSub').textContent=ok?'All three completed the purchase':'All three were blocked';
+ if(ok)confetti()}
+function confetti(){const c=$('#conf'),x=c.getContext('2d');cancelAnimationFrame(confT);const P=[...Array(90)].map(()=>({x:1280+Math.random()*530,y:300+Math.random()*50,vx:(Math.random()-.5)*10,vy:-6-Math.random()*10,r:6+Math.random()*8,c:['#FF6F4F','#22C3B0','#FFC857','#EEF2FF'][Math.floor(Math.random()*4)]}));let f=0;
+ (function a(){x.clearRect(0,0,1920,1080);P.forEach(p=>{p.vy+=.4;p.x+=p.vx;p.y+=p.vy;x.fillStyle=p.c;x.fillRect(p.x,p.y,p.r,p.r*.6)});if(++f<110)confT=requestAnimationFrame(a);else x.clearRect(0,0,1920,1080)})()}
+$('#vb1').onclick=()=>{ver=1;drawCmp()};$('#vb2').onclick=()=>{ver=2;drawCmp()};
+H[12]={enter(){ver=1;drawCmp()}};
+// 13: tech
+const INFO={fe:'Frontend: React and TypeScript. Where users define and manage their testing requirements.',be:'Coordinator: Python and FastAPI manage execution, talk to the AI services and organise the results.',ai:'The decision-maker: observes the screen, considers the participant’s traits and decides what to do next. Gemini, Groq, OpenAI, Anthropic or OpenRouter, chosen for capability, availability and cost.',pw:'Playwright is the hands: it opens the browser, clicks buttons, enters information and moves between pages.',app:'Your application, explored in an actual browser by each simulated customer.',db:'Memory: Supabase and PostgreSQL keep application data, testing history and observations.'};
+$$('.tn').forEach(n=>n.onclick=()=>{$$('.tn').forEach(x=>x.classList.remove('sel'));n.classList.add('sel');$('#archInfo').textContent=INFO[n.dataset.k]});
+// 14: tokens
+const OPTS=[['sum','Summarise older interactions',.45],['img','Resize screenshots',.55],['reuse','Reuse previous screen observations',.8],['cap','Manage token budgets',0]];
+const on={sum:false,img:false,reuse:false,cap:false};
+$('#tokOpts').innerHTML=OPTS.map(o=>`<label style="display:flex;align-items:center;gap:16px;font:700 28px 'Nunito Sans';margin-bottom:14px;cursor:pointer"><input type="checkbox" data-o="${o[0]}" style="width:30px;height:30px;accent-color:#22C3B0">${o[1]}</label>`).join('');
+$('#tokLab').innerHTML=[...Array(10)].map((_,i)=>`<span style="flex:1;text-align:center">${i+1}</span>`).join('');
+function drawTok(){const N=10;let tot=0,base=0;const hs=[];for(let i=0;i<N;i++){let hist=12*i,shot=60;const naive=hist+shot;base+=naive;if(on.sum)hist*=.45;if(on.img)shot*=.55;let h=hist+shot;if(on.reuse)h*=.8;if(on.cap)h=Math.min(h,70);tot+=h;hs.push(h)}
+ $('#tokBars').innerHTML=hs.map(h=>`<div style="flex:1;height:${h/168*100}%;background:${on.sum||on.img||on.reuse||on.cap?'var(--teal)':'var(--coral)'};border-radius:10px 10px 0 0;transition:height .6s,background .6s"></div>`).join('');
+ $('#tokSum').textContent=tot<base?`Relative load for this journey: ${Math.round(tot/base*100)}% of the unoptimised run (illustrative)`:'Unoptimised: history and full-size screenshots keep growing'}
+$$('#tokOpts input').forEach(c=>c.onchange=()=>{on[c.dataset.o]=c.checked;drawTok()});drawTok();
+// 15: ROI
+function roi(){const a=+$('#r1').value,r=+$('#r2').value,h=+$('#r3').value,p=+$('#r4').value,c=+$('#r5').value,m=+$('#r6').value;
+ const tot=a*r*h,rec=tot*p/100,cap=rec*c,yr=(cap-m)*12;
+ $('#v1').textContent=a;$('#v2').textContent=r;$('#v3').textContent=h+' h';$('#v4').textContent=p+'%';$('#v5').textContent='₹'+num(c);$('#v6').textContent='₹'+num(m);
+ $('#o1').textContent=num(tot);$('#o2').textContent=num(rec);$('#o3').textContent=(rec/8).toFixed(rec%8?1:0);$('#o4').textContent=inr(cap);$('#o5').textContent=yr<0?'-'+inr(-yr):inr(yr);
+}
+for(let i=1;i<=6;i++)$('#r'+i).addEventListener('input',roi);roi();
+/* init */
+const hs=+(location.hash.match(/^#s(\d+)$/)||[])[1];
+go(hs?hs-1:0);
+</script>
+</body>
+</html>
